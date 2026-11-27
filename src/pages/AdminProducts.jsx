@@ -17,6 +17,7 @@ const OPTION_PRESETS = [
   ['Size', () => ({ name: 'Size', choices: [choice('Small'), choice('Medium'), choice('Large')] })],
   ['Color', () => ({ name: 'Color', choices: [choice('Blush'), choice('Gold'), choice('White')] })],
   ['Sticker style', STICKER_STYLE],
+  ['Pick several colors', () => ({ name: 'Colors', type: 'colors', max: 3, extraPrice: 0, allowRepeat: false, choices: [choice('Pink'), choice('Gold'), choice('White')] })],
   ['Custom', () => ({ name: '', choices: [choice('')] })],
 ]
 
@@ -252,6 +253,31 @@ function OptionGroupsEditor({ groups, onChange, sets = [], onSaveSet }) {
             <Input value={g.name} placeholder="Option name (e.g. Size)" onChange={e => setGroup(i, { name: e.target.value })} style={{ fontWeight: 700 }} />
             <button type="button" onClick={() => onChange(groups.filter((_, j) => j !== i))} style={styles.optRemove}>Remove</button>
           </div>
+          <label style={{ ...styles.check, fontSize: 13, paddingTop: 8 }}>
+            <input type="checkbox" checked={g.type === 'colors'} onChange={e => setGroup(i, e.target.checked
+              ? { type: 'colors', max: g.max || 3, extraPrice: g.extraPrice || 0, allowRepeat: Boolean(g.allowRepeat), ownPrices: false, choices: g.ownPrices ? g.choices.map(c => ({ ...c, price: 0 })) : g.choices }
+              : { type: undefined })} />
+            <span>Customer picks how many, then a choice for each <span style={ui.muted}>(e.g. number of colors)</span></span>
+          </label>
+          {g.type === 'colors' && (
+            <div style={styles.multiBox}>
+              <div style={ui.row}>
+                <Field label="Most they can pick" style={{ maxWidth: 140 }}>
+                  <Input type="number" min={1} max={20} value={g.max ?? ''} onChange={e => setGroup(i, { max: e.target.value === '' ? '' : Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)) })} />
+                </Field>
+                <Field label="Extra for each one after the first ($)" style={{ flex: 1, minWidth: 160 }}>
+                  <Input type="number" min={0} step="0.01" inputMode="decimal" value={g.extraPrice || ''} placeholder="0 = no extra charge" onChange={e => setGroup(i, { extraPrice: e.target.value === '' ? 0 : Number(e.target.value) })} />
+                </Field>
+              </div>
+              <label style={{ ...styles.check, fontSize: 13 }}>
+                <input type="checkbox" checked={Boolean(g.allowRepeat)} onChange={e => setGroup(i, { allowRepeat: e.target.checked })} /> The same choice can be picked more than once
+              </label>
+              <div style={ui.hint}>
+                Customers see “How many {(g.name || 'colors').toLowerCase()}?” (1 to {g.max || 1}{!g.allowRepeat && g.choices.filter(c => c.label.trim()).length < (g.max || 1) ? ` — only ${g.choices.filter(c => c.label.trim()).length} choices listed, so ${g.choices.filter(c => c.label.trim()).length} is the most` : ''}), then pick one for each.
+                {g.extraPrice > 0 ? ` 3 picks add ${fmt(g.extraPrice * 2)}.` : ''}
+              </div>
+            </div>
+          )}
           {g.set && sets.some(x => x.id === g.set) && (
             <div style={{ ...ui.hint, marginTop: 4 }}>🔗 From your “{sets.find(x => x.id === g.set).title}” set — editing that set (Shop → Option sets) updates this product too.</div>
           )}
@@ -270,9 +296,11 @@ function OptionGroupsEditor({ groups, onChange, sets = [], onSaveSet }) {
           ))}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <button type="button" onClick={() => setGroup(i, { choices: [...g.choices, choice('')] })} style={styles.optAdd}>+ Add choice</button>
-            <label style={{ ...styles.check, fontSize: 13, paddingTop: 8 }}>
-              <input type="checkbox" checked={Boolean(g.ownPrices)} onChange={e => setOwnPrices(i, e.target.checked)} /> Each choice has its own price
-            </label>
+            {g.type !== 'colors' && (
+              <label style={{ ...styles.check, fontSize: 13, paddingTop: 8 }}>
+                <input type="checkbox" checked={Boolean(g.ownPrices)} onChange={e => setOwnPrices(i, e.target.checked)} /> Each choice has its own price
+              </label>
+            )}
           </div>
           {onSaveSet && !(g.set && sets.some(x => x.id === g.set)) && g.choices.some(c => c.label.trim()) && (
             <button type="button" style={styles.optAdd} onClick={async () => {
@@ -293,7 +321,7 @@ function OptionGroupsEditor({ groups, onChange, sets = [], onSaveSet }) {
         </div>
       )}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-        {OPTION_PRESETS.filter(([label]) => !groups.some(g => g.name === label || (label === 'Sticker style' && g.name === 'Style'))).map(([label, make]) => (
+        {OPTION_PRESETS.filter(([label]) => !groups.some(g => g.name === label || (label === 'Sticker style' && g.name === 'Style') || (label === 'Pick several colors' && g.type === 'colors'))).map(([label, make]) => (
           <button key={label} type="button" onClick={() => onChange([...groups, make()])} style={styles.chip}>+ {label}</button>
         ))}
       </div>
@@ -996,6 +1024,7 @@ const styles = {
   toggle: { display: 'flex', background: 'var(--card2)', borderRadius: 50, padding: 4, gap: 4 },
   toggleBtn: { flex: 1, padding: '10px 12px', borderRadius: 50, border: 'none', background: 'transparent', fontSize: 14, fontWeight: 600, cursor: 'pointer', color: 'var(--mid)' },
   toggleOn: { background: '#fff', color: 'var(--dark)', boxShadow: '0 1px 6px rgba(0,0,0,0.08)' },
+  multiBox: { marginTop: 8, padding: '10px 12px', borderRadius: 12, background: '#fff', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 },
   choiceImg: { width: 38, height: 38, borderRadius: 10, border: '1.5px dashed var(--border)', background: 'var(--card2) center / cover no-repeat', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, cursor: 'pointer' },
   choiceImgX: { position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: '50%', border: 'none', background: 'var(--dark)', color: '#fff', fontSize: 12, lineHeight: '18px', padding: 0, cursor: 'pointer' },
   fileRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', marginBottom: 6, borderRadius: 12, border: '1px solid var(--border)', background: '#fff' },

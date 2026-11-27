@@ -50,6 +50,7 @@ export async function priceCart(items, code, opts = {}) {
     const quantity = digital ? 1 : Math.max(1, Math.min(10000, parseInt(i.quantity, 10) || 1))
     // Options (and their price changes) apply to the physical format only. `option` is the old single-choice field.
     const picked = digital ? null : resolveOptions(p, i.selections || (i.option ? { Option: i.option } : {}))
+    if (picked?.problem) throw new HttpError(400, `${p.name}: ${picked.problem}`)
     const option = picked?.text || null
     const price = round2(unitPrice(p, format) + (picked?.extra || 0))
     lines.push({

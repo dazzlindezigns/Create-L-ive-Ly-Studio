@@ -38,6 +38,9 @@ export const unitPrice = (p, format) => round2(format === 'digital' && p.kind !=
 // Option groups the buyer picks from (physical format only), e.g. Size, Color, Sticker style.
 // Each choice can change the price, and can have a picture (`image`, a public product-images URL) —
 // a group with pictures shows as swatches (e.g. Pattern). Older products stored a flat `options` list — read as one group.
+// A "colors" group (`type: 'colors'`) lets the buyer pick how many (1 to `max`) and then a choice for each:
+// `extraPrice` is added per pick after the first, `allowRepeat` lets the same choice be picked twice.
+// Its selection is a list: { Colors: ['Pink', 'Gold'] }.
 export function optionGroups(p) {
   const raw = Array.isArray(p.option_groups) && p.option_groups.length ? p.option_groups
     : p.options?.length ? [{ name: 'Option', choices: p.options.map(label => ({ label, price: 0 })) }] : []
@@ -49,27 +52,56 @@ export function optionGroups(p) {
       choices: (Array.isArray(g?.choices) ? g.choices : [])
         .map(c => ({ label: String(c?.label || '').trim().slice(0, 60), price: round2(c?.price), ...(choiceImage(c) ? { image: choiceImage(c) } : {}) }))
         .filter(c => c.label),
+      ...(g?.type === 'colors' ? {
+        type: 'colors',
+        max: Math.max(1, Math.min(20, parseInt(g.max, 10) || 1)),
+        extraPrice: Math.max(0, round2(g.extraPrice)),
+        allowRepeat: Boolean(g.allowRepeat),
+      } : {}),
     }))
     .filter(g => g.choices.length)
+    // Without repeats, nobody can pick more colors than there are.
+    .map(g => g.type === 'colors' && !g.allowRepeat ? { ...g, max: Math.min(g.max, g.choices.length) } : g)
 }
+export const isMultiPick = (g) => g.type === 'colors'
 
 // A choice's picture, only when it's a real web address.
 export const choiceImage = (c) => typeof c?.image === 'string' && /^https?:\/\/\S+$/.test(c.image) && c.image.length <= 600 ? c.image : null
 export const hasSwatches = (g) => g.choices.some(c => c.image)
 
+// A colors group's picks: [labels] → the problem with them (or null) — too many, unknown, repeated, missing.
+export function colorsProblem(g, list) {
+  if (!Array.isArray(list) || !list.length) return `Choose your ${g.name.toLowerCase()}`
+  if (list.length > g.max) return `Pick up to ${g.max} ${g.name.toLowerCase()}`
+  if (list.some(l => !g.choices.some(c => c.label === l))) return `Choose a ${g.name.toLowerCase().replace(/s$/, '')} for each one`
+  if (!g.allowRepeat && new Set(list).size !== list.length) return `Each ${g.name.toLowerCase().replace(/s$/, '')} can only be picked once`
+  return null
+}
+
 // Wanted picks ({ Size: '4 inch' }) → valid picks (first choice when missing or unknown),
 // the extra per-unit cost, and a readable label like "Size: 4 inch · Style: Die-cut".
+// Colors groups aren't guessed: `problem` says what's missing or wrong (priceCart refuses it).
 export function resolveOptions(p, wanted = {}) {
   const groups = optionGroups(p)
+  let problem = null
   const picks = groups.map(g => {
+    if (isMultiPick(g)) {
+      const list = Array.isArray(wanted?.[g.name]) ? wanted[g.name].map(String) : []
+      const issue = colorsProblem(g, list)
+      if (issue) problem ||= issue
+      const chosen = issue ? [g.choices[0]] : list.map(l => g.choices.find(c => c.label === l))
+      return { group: g.name, label: chosen.map(c => c.label), price: round2(sum(chosen, c => c.price) + g.extraPrice * (chosen.length - 1)), image: chosen.find(c => c.image)?.image || null }
+    }
     const c = g.choices.find(x => x.label === wanted?.[g.name]) || g.choices[0]
     return { group: g.name, label: c.label, price: c.price, image: c.image || null }
   })
+  const show = (x) => Array.isArray(x.label) ? `${x.label.length > 1 ? `${x.label.length} ` : ''}${x.group}: ${x.label.join(', ')}` : groups.length === 1 && x.group === 'Option' ? x.label : `${x.group}: ${x.label}`
   return {
     selections: picks.length ? Object.fromEntries(picks.map(x => [x.group, x.label])) : null,
     extra: round2(sum(picks, x => x.price)),
-    text: picks.map(x => (groups.length === 1 && x.group === 'Option' ? x.label : `${x.group}: ${x.label}`)).join(' · ') || null,
+    text: picks.map(show).join(' · ') || null,
     image: picks.find(x => x.image)?.image || null, // e.g. the chosen pattern, shown on the order
+    problem,
   }
 }
 

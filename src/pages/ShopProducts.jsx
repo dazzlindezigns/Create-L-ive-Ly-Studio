@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { fmt, round2 } from '../lib/money'
 import { BRAND, COLLECTIONS, STICKER_BAR, REFUND_POLICY, PARTNER_PROGRAM } from '../brand'
-import { cartTotals, tiersFromSettings, tierFor, lineFormat, unitPrice, offersDigital, offersPhysical, isSticker, optionGroups, resolveOptions, licenseFromSettings, asksUse, digitalFiles, hasSwatches } from '../lib/cart'
+import { cartTotals, tiersFromSettings, tierFor, lineFormat, unitPrice, offersDigital, offersPhysical, isSticker, optionGroups, resolveOptions, licenseFromSettings, asksUse, digitalFiles, hasSwatches, isMultiPick } from '../lib/cart'
 import { ui, Button, Field, Input, Select, Loading, Modal } from '../components/ui'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import Stars from '../components/Stars'
@@ -11,7 +11,7 @@ import { currentRef, partnerSelf, clearPartnerSelf } from '../lib/ref'
 
 const CART_KEY = 'shop-cart-v3'
 // Some option choices cost more (e.g. bigger sizes), so the listed price is a starting price.
-const priceVaries = (p) => p.kind !== 'digital' && optionGroups(p).some(g => g.choices.some(c => c.price > 0))
+const priceVaries = (p) => p.kind !== 'digital' && optionGroups(p).some(g => g.choices.some(c => c.price > 0) || (isMultiPick(g) && g.extraPrice > 0 && g.max > 1))
 // "ZIP file" or "3 files · PDF, PNG" for the digital note on a product.
 function fileSummary(p) {
   const types = [...new Set(digitalFiles(p).map(f => (f.name || '').split('.').pop().toUpperCase()).filter(t => t && t.length <= 5))]
@@ -269,8 +269,9 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
   const [format, setFormat] = useState(product.kind === 'digital' || (both && soldOut) ? 'digital' : 'physical')
   const groups = optionGroups(product)
   // A group whose choices change the price (e.g. Size) shows each choice's full price on its button.
-  const pricedGroups = groups.filter(g => g.choices.some(c => c.price !== 0))
-  const [picks, setPicks] = useState(() => resolveOptions(product).selections || {})
+  const pricedGroups = groups.filter(g => !isMultiPick(g) && g.choices.some(c => c.price !== 0))
+  // Colors groups start empty (one slot): the buyer picks every color themselves.
+  const [picks, setPicks] = useState(() => ({ ...(resolveOptions(product).selections || {}), ...Object.fromEntries(groups.filter(isMultiPick).map(g => [g.name, [null]])) }))
   const [added, setAdded] = useState(null) // last combination added, e.g. "2 × Color: Blush · Size: Large"
   const [qty, setQty] = useState(1)
   const [imgIdx, setImgIdx] = useState(0)
@@ -281,7 +282,10 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
   const [use, setUse] = useState(null) // 'personal' | 'business' — no default: they choose
   const isDigital = format === 'digital'
   const sticker = isSticker(product)
-  const opts = isDigital ? null : resolveOptions(product, picks)
+  // Colors still being picked count at the first color's price, so the total shows as they go.
+  const colorsOpen = !isDigital && groups.some(g => isMultiPick(g) && (picks[g.name] || []).some(x => !x))
+  const priced = Object.fromEntries(Object.entries(picks).map(([k, v]) => [k, Array.isArray(v) ? v.map(x => x || groups.find(g => g.name === k)?.choices[0].label) : v]))
+  const opts = isDigital ? null : resolveOptions(product, colorsOpen ? priced : picks)
   const price = round2(unitPrice(product, format) + (opts?.extra || 0))
   const maxQty = product.stock != null ? Math.max(0, product.stock) : 10000
   const unavailable = !isDigital && soldOut
@@ -343,7 +347,11 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
       ) : (
       <>
       {both && <div style={{ ...ui.hint, marginTop: 8 }}>{sticker ? 'Premium waterproof vinyl, packed flat so nothing bends.' : 'A finished piece, made and packed by hand.'}{shipNote}</div>}
-      {groups.map(g => hasSwatches(g) ? (
+      {groups.map(g => isMultiPick(g) ? (
+        <ColorsPicker key={g.name} g={g} value={picks[g.name] || [null]}
+          onChange={list => setPicks(prev => ({ ...prev, [g.name]: list }))}
+          onShow={img => img && setSwatchShown(img)} />
+      ) : hasSwatches(g) ? (
         <div key={g.name} style={{ marginTop: 14 }}>
           <div style={ui.label}>{g.name}: <span style={{ fontWeight: 500, color: 'var(--mid)' }}>{picks[g.name]}</span></div>
           <div style={styles.swatches}>
@@ -408,11 +416,11 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
           <Button small variant="ghost" onClick={onViewCart} style={{ marginTop: 8 }}>View cart ({cartCount}) →</Button>
         </div>
       )}
-      <Button block disabled={disabled || unavailable || (asks && !use)} style={{ marginTop: 14 }} onClick={() => {
+      <Button block disabled={disabled || unavailable || (asks && !use) || colorsOpen || Boolean(opts?.problem)} style={{ marginTop: 14 }} onClick={() => {
         onAdd(product, opts?.selections || null, qty, format, asks ? use : null)
         if (opts?.selections) { setAdded(`${qty} × ${opts.text}`); setQty(1) }
       }}>
-        {disabled ? 'Shop is closed' : unavailable ? 'Sold out' : asks && !use ? 'Choose personal or small business use' : `Add to cart · ${fmt(price * (isDigital ? 1 : qty))}`}
+        {disabled ? 'Shop is closed' : unavailable ? 'Sold out' : colorsOpen ? `Choose ${groups.find(g => isMultiPick(g) && (picks[g.name] || []).some(x => !x)).name.toLowerCase()} for every slot` : opts?.problem ? opts.problem : asks && !use ? 'Choose personal or small business use' : `Add to cart · ${fmt(price * (isDigital ? 1 : qty))}`}
       </Button>
       {product.rating && <ProductReviews productId={product.id} />}
     </>
@@ -420,6 +428,57 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
 }
 
 // Verified-buyer reviews for one product (hidden ones never reach the browser).
+// Colors group: "How many?" (1 to max), then a picker per slot. Without repeats, a color picked in one
+// slot is greyed out in the others. Extra slots after the first add extraPrice each.
+function ColorsPicker({ g, value, onChange, onShow }) {
+  const count = value.length
+  const one = g.name.toLowerCase().replace(/s$/, '')
+  const setCount = (n) => onChange(Array.from({ length: n }, (_, i) => value[i] ?? null))
+  const pick = (i, label) => onChange(value.map((x, j) => j === i ? label : x))
+  const swatches = hasSwatches(g)
+  return (
+    <div style={{ marginTop: 14 }}>
+      {g.max > 1 && (
+        <>
+          <div style={ui.label}>How many {g.name.toLowerCase()}?</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {Array.from({ length: g.max }, (_, i) => i + 1).map(n => (
+              <button key={n} type="button" onClick={() => setCount(n)} aria-pressed={count === n} style={{ ...styles.choice, minWidth: 46, ...(count === n ? styles.choiceOn : {}) }}>
+                {n}{g.extraPrice > 0 && n > 1 && <span style={{ opacity: 0.8, fontWeight: 600 }}> +{fmt(g.extraPrice * (n - 1))}</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {value.map((cur, i) => (
+        <div key={i} style={{ marginTop: 12 }}>
+          <div style={ui.label}>{count > 1 ? `${one[0].toUpperCase()}${one.slice(1)} ${i + 1}` : g.name}: <span style={{ fontWeight: 500, color: cur ? 'var(--mid)' : 'var(--warning)' }}>{cur || 'choose one'}</span></div>
+          <div style={swatches ? styles.swatches : { display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {g.choices.map(c => {
+              const on = cur === c.label
+              const taken = !g.allowRepeat && !on && value.includes(c.label)
+              const extra = c.price !== 0 && <span style={{ opacity: 0.8, fontWeight: 600 }}> {c.price > 0 ? '+' : '−'}{fmt(Math.abs(c.price))}</span>
+              return swatches ? (
+                <button key={c.label} type="button" disabled={taken} aria-pressed={on} title={taken ? `${c.label} is already picked` : c.label}
+                  onClick={() => { pick(i, c.label); onShow(c.image) }}
+                  style={{ ...styles.swatch, ...(on ? styles.swatchOn : {}), ...(taken ? { opacity: 0.35, cursor: 'not-allowed' } : {}) }}>
+                  {c.image ? <img src={c.image} alt="" style={styles.swatchImg} /> : <span style={{ ...styles.swatchImg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>{c.label}</span>}
+                  <span style={styles.swatchLabel}>{c.label}{extra}</span>
+                </button>
+              ) : (
+                <button key={c.label} type="button" disabled={taken} aria-pressed={on} onClick={() => pick(i, c.label)}
+                  style={{ ...styles.choice, ...(on ? styles.choiceOn : {}), ...(taken ? { opacity: 0.35, cursor: 'not-allowed' } : {}) }}>
+                  {c.label}{extra}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 // "How will you use it?" — small business adds the license fee once per order (see cartTotals).
 function UsePicker({ use, onPick, license, compact }) {
   return (
