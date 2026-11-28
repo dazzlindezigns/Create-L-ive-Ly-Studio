@@ -17,6 +17,7 @@ const OPTION_PRESETS = [
   ['Size', () => ({ name: 'Size', choices: [choice('Small'), choice('Medium'), choice('Large')] })],
   ['Color', () => ({ name: 'Color', choices: [choice('Blush'), choice('Gold'), choice('White')] })],
   ['Sticker style', STICKER_STYLE],
+  ['Personalization', () => ({ name: 'Name', type: 'text', maxLength: 20, required: true, extraPrice: 0, hint: '', choices: [] })],
   ['Pick several colors', () => ({ name: 'Colors', type: 'colors', max: 3, extraPrice: 0, allowRepeat: false, choices: [choice('Pink'), choice('Gold'), choice('White')] })],
   ['Custom', () => ({ name: '', choices: [choice('')] })],
 ]
@@ -253,6 +254,25 @@ function OptionGroupsEditor({ groups, onChange, sets = [], onSaveSet }) {
             <Input value={g.name} placeholder="Option name (e.g. Size)" onChange={e => setGroup(i, { name: e.target.value })} style={{ fontWeight: 700 }} />
             <button type="button" onClick={() => onChange(groups.filter((_, j) => j !== i))} style={styles.optRemove}>Remove</button>
           </div>
+          {g.type === 'text' ? (
+            <div style={styles.multiBox}>
+              <div style={ui.hint}>Customers type this in (a name, initials, a date…). Rename the box above to what you want them to enter, e.g. “Name”.</div>
+              <div style={ui.row}>
+                <Field label="Most characters" style={{ maxWidth: 140 }}>
+                  <Input type="number" min={1} max={200} value={g.maxLength ?? ''} onChange={e => setGroup(i, { maxLength: e.target.value === '' ? '' : Math.max(1, Math.min(200, parseInt(e.target.value, 10) || 1)) })} />
+                </Field>
+                <Field label="Extra charge when filled in ($)" style={{ flex: 1, minWidth: 160 }}>
+                  <Input type="number" min={0} step="0.01" inputMode="decimal" value={g.extraPrice || ''} placeholder="0 = no extra charge" onChange={e => setGroup(i, { extraPrice: e.target.value === '' ? 0 : Number(e.target.value) })} />
+                </Field>
+              </div>
+              <label style={{ ...styles.check, fontSize: 13 }}>
+                <input type="checkbox" checked={g.required !== false} onChange={e => setGroup(i, { required: e.target.checked })} /> Required (they can’t add it to the cart without it)
+              </label>
+              <Field label="Note under the box (optional)">
+                <Input value={g.hint || ''} placeholder="e.g. Letters and numbers only, exactly as you want it printed" onChange={e => setGroup(i, { hint: e.target.value })} />
+              </Field>
+            </div>
+          ) : (<>
           <label style={{ ...styles.check, fontSize: 13, paddingTop: 8 }}>
             <input type="checkbox" checked={g.type === 'colors'} onChange={e => setGroup(i, e.target.checked
               ? { type: 'colors', max: g.max || 3, extraPrice: g.extraPrice || 0, allowRepeat: Boolean(g.allowRepeat), ownPrices: false, choices: g.ownPrices ? g.choices.map(c => ({ ...c, price: 0 })) : g.choices }
@@ -311,6 +331,7 @@ function OptionGroupsEditor({ groups, onChange, sets = [], onSaveSet }) {
               if (await onSaveSet(set)) setGroup(i, { set: set.id })
             }}>⭐ Save as reusable set</button>
           )}
+          </>)}
         </div>
       ))}
       {sets.filter(x => !groups.some(g => g.set === x.id)).length > 0 && (
@@ -322,7 +343,7 @@ function OptionGroupsEditor({ groups, onChange, sets = [], onSaveSet }) {
       )}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
         {OPTION_PRESETS.filter(([label]) => !groups.some(g => g.name === label || (label === 'Sticker style' && g.name === 'Style') || (label === 'Pick several colors' && g.type === 'colors'))).map(([label, make]) => (
-          <button key={label} type="button" onClick={() => onChange([...groups, make()])} style={styles.chip}>+ {label}</button>
+          <button key={label} type="button" onClick={() => { const g = make(); if (groups.some(x => x.name === g.name)) g.name = g.type === 'text' ? 'Date' : ''; onChange([...groups, g]) }} style={styles.chip}>+ {label}</button>
         ))}
       </div>
       <div style={{ ...ui.hint, marginTop: 6 }}>Tap 📷 next to a choice to give it a picture (a pattern, a color) — choices with pictures show as swatches, and tapping one shows its picture. The first choice is selected by default. Choices cost the product’s price — unless you tick “Each choice has its own price” on one option (like Size), then type each choice’s price and the main price isn’t needed.</div>

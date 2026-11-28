@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { fmt, round2 } from '../lib/money'
 import { BRAND, COLLECTIONS, STICKER_BAR, REFUND_POLICY, PARTNER_PROGRAM } from '../brand'
-import { cartTotals, tiersFromSettings, tierFor, lineFormat, unitPrice, offersDigital, offersPhysical, isSticker, optionGroups, resolveOptions, licenseFromSettings, asksUse, digitalFiles, hasSwatches, isMultiPick } from '../lib/cart'
+import { cartTotals, tiersFromSettings, tierFor, lineFormat, unitPrice, offersDigital, offersPhysical, isSticker, optionGroups, resolveOptions, licenseFromSettings, asksUse, digitalFiles, hasSwatches, isMultiPick, isTextInput } from '../lib/cart'
 import { ui, Button, Field, Input, Select, Loading, Modal } from '../components/ui'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import Stars from '../components/Stars'
@@ -11,7 +11,7 @@ import { currentRef, partnerSelf, clearPartnerSelf } from '../lib/ref'
 
 const CART_KEY = 'shop-cart-v3'
 // Some option choices cost more (e.g. bigger sizes), so the listed price is a starting price.
-const priceVaries = (p) => p.kind !== 'digital' && optionGroups(p).some(g => g.choices.some(c => c.price > 0) || (isMultiPick(g) && g.extraPrice > 0 && g.max > 1))
+const priceVaries = (p) => p.kind !== 'digital' && optionGroups(p).some(g => g.choices.some(c => c.price > 0) || (isMultiPick(g) && g.extraPrice > 0 && g.max > 1) || (isTextInput(g) && g.extraPrice > 0 && g.required))
 // "ZIP file" or "3 files · PDF, PNG" for the digital note on a product.
 function fileSummary(p) {
   const types = [...new Set(digitalFiles(p).map(f => (f.name || '').split('.').pop().toUpperCase()).filter(t => t && t.length <= 5))]
@@ -347,7 +347,9 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
       ) : (
       <>
       {both && <div style={{ ...ui.hint, marginTop: 8 }}>{sticker ? 'Premium waterproof vinyl, packed flat so nothing bends.' : 'A finished piece, made and packed by hand.'}{shipNote}</div>}
-      {groups.map(g => isMultiPick(g) ? (
+      {groups.map(g => isTextInput(g) ? (
+        <TextOption key={g.name} g={g} value={picks[g.name] || ''} onChange={v => setPicks(prev => ({ ...prev, [g.name]: v }))} />
+      ) : isMultiPick(g) ? (
         <ColorsPicker key={g.name} g={g} value={picks[g.name] || [null]}
           onChange={list => setPicks(prev => ({ ...prev, [g.name]: list }))}
           onShow={img => img && setSwatchShown(img)} />
@@ -412,7 +414,7 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
       {added && (
         <div style={styles.added} role="status">
           <div><strong>✓ Added</strong> {added}</div>
-          <div style={{ ...ui.hint, marginTop: 2 }}>Pick another {groups.map(g => g.name.toLowerCase()).join(' or ')} to add more, or check out.</div>
+          <div style={{ ...ui.hint, marginTop: 2 }}>{groups.some(g => !isTextInput(g)) ? `Pick another ${groups.filter(g => !isTextInput(g)).map(g => g.name.toLowerCase()).join(' or ')}` : `Type another ${groups.find(isTextInput).name.toLowerCase()}`} to add more, or check out.</div>
           <Button small variant="ghost" onClick={onViewCart} style={{ marginTop: 8 }}>View cart ({cartCount}) →</Button>
         </div>
       )}
@@ -428,6 +430,25 @@ export function ProductDetail({ product, stackCount, stackTiers, settings, onAdd
 }
 
 // Verified-buyer reviews for one product (hidden ones never reach the browser).
+// Personalization box (a name or words). Shows how many characters are left; what they type is printed as is.
+function TextOption({ g, value, onChange }) {
+  const left = g.maxLength - value.length
+  return (
+    <div style={{ marginTop: 14 }}>
+      <label style={ui.label}>
+        {g.name}{!g.required && <span style={{ fontWeight: 500, color: 'var(--muted)' }}> (optional)</span>}
+        {g.extraPrice > 0 && <span style={{ fontWeight: 600, color: 'var(--primary)' }}> +{fmt(g.extraPrice)}</span>}
+        <Input value={value} maxLength={g.maxLength} onChange={e => onChange(e.target.value.slice(0, g.maxLength))}
+          placeholder={g.required ? `Type the ${g.name.toLowerCase()}` : 'Leave blank if you don’t want it'} style={{ marginTop: 6, fontWeight: 500 }} autoComplete="off" />
+      </label>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, ...ui.hint }}>
+        <span>{g.hint || 'Double-check the spelling — it’s made exactly as you type it.'}</span>
+        <span style={{ flexShrink: 0, color: left <= 3 ? 'var(--warning)' : undefined }}>{left} left</span>
+      </div>
+    </div>
+  )
+}
+
 // Colors group: "How many?" (1 to max), then a picker per slot. Without repeats, a color picked in one
 // slot is greyed out in the others. Extra slots after the first add extraPrice each.
 function ColorsPicker({ g, value, onChange, onShow }) {

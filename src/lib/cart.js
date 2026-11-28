@@ -41,6 +41,8 @@ export const unitPrice = (p, format) => round2(format === 'digital' && p.kind !=
 // A "colors" group (`type: 'colors'`) lets the buyer pick how many (1 to `max`) and then a choice for each:
 // `extraPrice` is added per pick after the first, `allowRepeat` lets the same choice be picked twice.
 // Its selection is a list: { Colors: ['Pink', 'Gold'] }.
+// A "text" group (`type: 'text'`) is a personalization box (a name or words): no choices, `maxLength`
+// characters, `required` or optional, `extraPrice` added when filled in, `hint` shown under it.
 export function optionGroups(p) {
   const raw = Array.isArray(p.option_groups) && p.option_groups.length ? p.option_groups
     : p.options?.length ? [{ name: 'Option', choices: p.options.map(label => ({ label, price: 0 })) }] : []
@@ -58,12 +60,22 @@ export function optionGroups(p) {
         extraPrice: Math.max(0, round2(g.extraPrice)),
         allowRepeat: Boolean(g.allowRepeat),
       } : {}),
+      ...(g?.type === 'text' ? {
+        type: 'text',
+        maxLength: Math.max(1, Math.min(200, parseInt(g.maxLength, 10) || 20)),
+        required: g.required !== false,
+        extraPrice: Math.max(0, round2(g.extraPrice)),
+        hint: String(g.hint || '').trim().slice(0, 200),
+      } : {}),
     }))
-    .filter(g => g.choices.length)
+    .filter(g => g.type === 'text' || g.choices.length)
     // Without repeats, nobody can pick more colors than there are.
     .map(g => g.type === 'colors' && !g.allowRepeat ? { ...g, max: Math.min(g.max, g.choices.length) } : g)
 }
 export const isMultiPick = (g) => g.type === 'colors'
+export const isTextInput = (g) => g.type === 'text'
+// What a customer typed, tidied: no control characters, single spaces, trimmed.
+export const cleanText = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
 
 // A choice's picture, only when it's a real web address.
 export const choiceImage = (c) => typeof c?.image === 'string' && /^https?:\/\/\S+$/.test(c.image) && c.image.length <= 600 ? c.image : null
@@ -85,6 +97,12 @@ export function resolveOptions(p, wanted = {}) {
   const groups = optionGroups(p)
   let problem = null
   const picks = groups.map(g => {
+    if (isTextInput(g)) {
+      const value = cleanText(wanted?.[g.name])
+      if (!value && g.required) problem ||= `Enter the ${g.name.toLowerCase()}`
+      else if (value.length > g.maxLength) problem ||= `${g.name} can be up to ${g.maxLength} characters`
+      return { group: g.name, text: true, label: value.slice(0, g.maxLength), price: value ? g.extraPrice : 0, image: null }
+    }
     if (isMultiPick(g)) {
       const list = Array.isArray(wanted?.[g.name]) ? wanted[g.name].map(String) : []
       const issue = colorsProblem(g, list)
@@ -95,11 +113,12 @@ export function resolveOptions(p, wanted = {}) {
     const c = g.choices.find(x => x.label === wanted?.[g.name]) || g.choices[0]
     return { group: g.name, label: c.label, price: c.price, image: c.image || null }
   })
-  const show = (x) => Array.isArray(x.label) ? `${x.label.length > 1 ? `${x.label.length} ` : ''}${x.group}: ${x.label.join(', ')}` : groups.length === 1 && x.group === 'Option' ? x.label : `${x.group}: ${x.label}`
+  const shown = picks.filter(x => !x.text || x.label)
+  const show = (x) => x.text ? `${x.group}: “${x.label}”` : Array.isArray(x.label) ? `${x.label.length > 1 ? `${x.label.length} ` : ''}${x.group}: ${x.label.join(', ')}` : groups.length === 1 && x.group === 'Option' ? x.label : `${x.group}: ${x.label}`
   return {
-    selections: picks.length ? Object.fromEntries(picks.map(x => [x.group, x.label])) : null,
+    selections: shown.length ? Object.fromEntries(shown.map(x => [x.group, x.label])) : null,
     extra: round2(sum(picks, x => x.price)),
-    text: picks.map(show).join(' · ') || null,
+    text: shown.map(show).join(' · ') || null,
     image: picks.find(x => x.image)?.image || null, // e.g. the chosen pattern, shown on the order
     problem,
   }
