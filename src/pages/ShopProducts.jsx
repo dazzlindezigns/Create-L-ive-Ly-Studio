@@ -168,12 +168,14 @@ export default function ShopProducts() {
             {shown.map(p => {
               const both = offersPhysical(p) && offersDigital(p)
               const soldOut = p.kind !== 'digital' && p.stock != null && p.stock <= 0
-              const tag = soldOut ? (both ? 'Vinyl sold out' : 'Sold out') : p.badge || (p.kind === 'digital' ? 'Digital' : both ? 'Digital + vinyl' : null)
+              // "New" (added in the last couple of weeks) wins over the format tag, but not over her own badge.
+              const tag = soldOut ? (both ? 'Vinyl sold out' : 'Sold out') : p.badge || (p.is_new ? 'New' : p.kind === 'digital' ? 'Digital' : both ? 'Digital + vinyl' : null)
               return (
-              <button key={p.id} onClick={() => setParam('p', p.id)} style={styles.tile}>
+              <button key={p.id} onClick={() => setParam('p', p.id)} style={{ ...styles.tile, ...(p.featured ? styles.tileFeatured : {}) }}>
                 <div style={{ ...styles.imgWrap, position: 'relative' }}>
                   {p.image_urls?.[0] ? <img src={p.image_urls[0]} alt={p.name} style={{ ...styles.img, ...(isSticker(p) ? { objectFit: 'contain' } : {}) }} /> : <div style={styles.noImg}>{p.kind === 'digital' ? '⬇️' : '✨'}</div>}
                   {tag && <span style={{ ...styles.digitalTag, ...(soldOut ? { background: 'var(--dark)' } : {}) }}>{tag}</span>}
+                  {p.featured && <span style={styles.featuredTag}>★ Featured</span>}
                 </div>
                 <div style={{ padding: '10px 12px 14px', textAlign: 'left' }}>
                   {p.series && <div style={styles.series}>{p.series} collection</div>}
@@ -734,6 +736,8 @@ const styles = {
   bulkStrip: { textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--secondary)', background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 50, padding: '8px 14px', marginBottom: 16 },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(46%, 220px), 1fr))', gap: 14 },
   tile: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 16, overflow: 'hidden', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit' },
+  tileFeatured: { borderColor: 'var(--primary)', boxShadow: '0 0 0 1px var(--primary), 0 8px 22px color-mix(in srgb, var(--primary) 18%, transparent)' },
+  featuredTag: { position: 'absolute', top: 8, right: 8, background: 'var(--dark)', color: '#fff', fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', padding: '3px 8px', borderRadius: 6 },
   imgWrap: { aspectRatio: '1', background: 'var(--card2)' },
   img: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
   noImg: { width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 34 },

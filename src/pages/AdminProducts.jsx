@@ -6,6 +6,7 @@ import { fmt, round2 } from '../lib/money'
 import { COLLECTIONS, STICKER_BAR, SHOP_CLOSED_TEMPLATE, PARTNER_PROGRAM, FINDS } from '../brand'
 import { normalizeTiers, tiersFromSettings, optionGroups, licenseFromSettings, digitalFiles } from '../lib/cart'
 import { cleanSets, groupFromSet, applySet } from '../lib/optionSets'
+import { orderProducts, featuredIds, shopSort, isNew, MAX_FEATURED } from '../lib/shopOrder'
 import FindsManager from '../components/FindsManager'
 import Nav from '../components/Nav'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal, useFlash } from '../components/ui'
@@ -61,13 +62,13 @@ export default function AdminProducts() {
   useEffect(() => { load() }, [])
 
   // Settings are written straight to Supabase as the signed-in admin (RLS allows it).
-  const saveSetting = async (key, raw) => {
+  const saveSetting = async (key, raw, msg = 'Saved') => {
     const value = key === 'stack_save_tiers' ? normalizeTiers(raw).reverse()
       : key === 'business_license' ? licenseFromSettings({ business_license: raw })
       : ['shop_shipping_fee', 'shop_free_shipping_over'].includes(key) ? Math.max(0, Number(raw) || 0) : raw
     const { error } = await supabase.from('settings').upsert({ key, value })
     if (error) return flash(error.message, 'error')
-    setSettings(s => ({ ...s, [key]: value })); flash('Saved')
+    setSettings(s => ({ ...s, [key]: value })); flash(msg)
   }
 
   const optionSets = cleanSets(settings.option_sets)
@@ -90,10 +91,19 @@ export default function AdminProducts() {
     flash(`Updated ${n} product${n === 1 ? '' : 's'}`); load()
   }
 
-  // Products grouped under their collection; anything without one goes last.
+  // Starred products show first in the shop with a "Featured" ribbon (settings.featured_products).
+  const starred = featuredIds(settings)
+  const toggleStar = (p) => {
+    const id = String(p.id)
+    if (!starred.includes(id) && starred.length >= MAX_FEATURED) return flash(`You can feature up to ${MAX_FEATURED} — unstar one first`, 'error')
+    saveSetting('featured_products', starred.includes(id) ? starred.filter(x => x !== id) : [...starred, id], starred.includes(id) ? `${p.name} is no longer featured` : `⭐ ${p.name} is featured at the top of the shop`)
+  }
+
+  // Products grouped under their collection (in the same order the shop shows them); anything without one goes last.
+  const ordered = products && orderProducts(products, settings)
   const groups = [
-    ...COLLECTIONS.map(c => ({ key: c.key, name: c.name, items: products?.filter(p => p.collection === c.key) || [] })),
-    { key: '', name: 'No collection', items: products?.filter(p => !COLLECTIONS.some(c => c.key === p.collection)) || [] },
+    ...COLLECTIONS.map(c => ({ key: c.key, name: c.name, items: ordered?.filter(p => p.collection === c.key) || [] })),
+    { key: '', name: 'No collection', items: ordered?.filter(p => !COLLECTIONS.some(c => c.key === p.collection)) || [] },
   ].filter(g => g.key || g.items.length)
   const blankFor = (key) => key === STICKER_BAR.collection ? BLANK_SHEET : key === 'paper-studio' ? BLANK_DIGITAL : { ...BLANK, collection: key }
 
@@ -142,9 +152,9 @@ export default function AdminProducts() {
 
         {q ? (
           (() => {
-            const hits = products.filter(p => [p.name, p.series, p.badge, p.description].some(v => String(v || '').toLowerCase().includes(q.trim().toLowerCase())))
+            const hits = ordered.filter(p => [p.name, p.series, p.badge, p.description].some(v => String(v || '').toLowerCase().includes(q.trim().toLowerCase())))
             return hits.length
-              ? <div style={styles.list}>{hits.map(p => <ProductRow key={p.id} p={p} onClick={() => setEditing(toForm(p))} />)}</div>
+              ? <div style={styles.list}>{hits.map(p => <ProductRow key={p.id} p={p} starred={starred.includes(String(p.id))} onStar={() => toggleStar(p)} onClick={() => setEditing(toForm(p))} />)}</div>
               : <div style={styles.emptyGroup}>No products match “{q}”.</div>
           })()
         ) : view === 'all' && !products.length ? (
@@ -162,7 +172,7 @@ export default function AdminProducts() {
                 <div style={styles.emptyGroup}>Nothing here yet.</div>
               ) : (
                 <div style={styles.list}>
-                  {preview.map(p => <ProductRow key={p.id} p={p} onClick={() => setEditing(toForm(p))} />)}
+                  {preview.map(p => <ProductRow key={p.id} p={p} starred={starred.includes(String(p.id))} onStar={() => toggleStar(p)} onClick={() => setEditing(toForm(p))} />)}
                   {preview.length < g.items.length && (
                     <button onClick={() => pickView(g.key)} style={styles.seeAll}>See all {g.items.length} in {g.name} →</button>
                   )}
@@ -178,6 +188,11 @@ export default function AdminProducts() {
         <Modal title="Shop settings" onClose={() => setPanel(null)}>
           <SettingField label="Flat shipping fee ($)" type="number" value={settings.shop_shipping_fee ?? 0} onSave={v => saveSetting('shop_shipping_fee', Number(v) || 0)} />
           <SettingField label="Free shipping when the order is at least ($) — 0 turns it off" type="number" value={settings.shop_free_shipping_over ?? 0} onSave={v => saveSetting('shop_free_shipping_over', Number(v) || 0)} />
+          <Field label="Shop order" style={{ marginBottom: 12 }}
+            hint={shopSort(settings) === 'newest' ? 'New products show at the top (with a “New” tag for two weeks). ⭐ starred products always come first.' : 'Products follow the “Sort order” number on each one (lowest first). ⭐ starred products always come first.'}>
+            <Select value={shopSort(settings)} onChange={e => saveSetting('shop_sort', e.target.value)}
+              options={[{ value: 'newest', label: 'Newest first' }, { value: 'manual', label: 'My own order (sort numbers)' }]} />
+          </Field>
           <SettingField label="Message when shop is closed" multiline value={settings.shop_closed_message || ''} onSave={v => saveSetting('shop_closed_message', v)}
             template={SHOP_CLOSED_TEMPLATE} />
           <SettingField label="In-person payment instructions (shown on quotes)" value={settings.in_person_payment_note || ''} onSave={v => saveSetting('in_person_payment_note', v)} />
@@ -445,7 +460,7 @@ function PhotoManager({ urls, update, setUploading, flash }) {
 }
 
 // One compact list row: photo, name, price, then status chips on their own line so nothing gets squeezed.
-function ProductRow({ p, onClick }) {
+function ProductRow({ p, onClick, starred, onStar }) {
   const both = p.kind !== 'digital' && p.digital_price != null
   const chips = [
     !p.active && ['Hidden', 'var(--muted)', 'rgba(0,0,0,0.06)'],
@@ -454,9 +469,14 @@ function ProductRow({ p, onClick }) {
     (p.kind === 'digital' || both) && !digitalFiles(p).some(f => f.path) && ['Needs file', 'var(--danger)', 'rgba(200,65,75,0.08)'],
     p.kind !== 'digital' && p.stock != null && p.stock <= LOW_STOCK && [p.stock ? `${p.stock} left` : 'Sold out', p.stock ? 'var(--warning)' : 'var(--danger)', 'rgba(199,128,43,0.1)'],
     p.badge && [p.badge, 'var(--secondary)', 'var(--card2)'],
+    starred && ['★ Featured', '#fff', 'var(--dark)'],
+    isNew(p) && !p.badge && ['New', 'var(--success)', 'rgba(47,158,98,0.1)'],
   ].filter(Boolean)
   return (
-    <button onClick={onClick} style={styles.row}>
+    <div style={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
+    <button type="button" onClick={onStar} aria-pressed={starred} title={starred ? 'Featured — tap to unstar' : 'Feature this at the top of the shop'}
+      style={{ ...styles.star, color: starred ? 'var(--star)' : 'var(--starOff)' }}>{starred ? '★' : '☆'}</button>
+    <button onClick={onClick} style={{ ...styles.row, borderBottom: 'none', paddingLeft: 0 }}>
       {p.image_urls?.[0] ? <img src={p.image_urls[0]} alt="" style={styles.thumb} /> : <div style={{ ...styles.thumb, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✨</div>}
       <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
         <div style={styles.rowName}>{p.name}</div>
@@ -472,6 +492,7 @@ function ProductRow({ p, onClick }) {
       </div>
       <span style={{ color: 'var(--muted)', fontSize: 20, flexShrink: 0 }}>›</span>
     </button>
+    </div>
   )
 }
 
@@ -1035,6 +1056,7 @@ const styles = {
   groupAdd: { background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: 'var(--secondary)', cursor: 'pointer', padding: 4 },
   emptyGroup: { ...ui.card, padding: '14px 16px', color: 'var(--muted)', fontSize: 13 },
   list: { ...ui.card, padding: 0, overflow: 'hidden' },
+  star: { flexShrink: 0, width: 44, alignSelf: 'stretch', border: 'none', background: 'none', cursor: 'pointer', fontSize: 22, lineHeight: 1, padding: 0 },
   row: { display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', cursor: 'pointer', width: '100%', font: 'inherit', color: 'inherit', background: 'none', border: 'none', borderBottom: '1px solid var(--border)' },
   rowName: { fontWeight: 700, fontSize: 14.5, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' },
   chipTag: { fontSize: 10.5, fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase', borderRadius: 6, padding: '2px 7px', whiteSpace: 'nowrap' },
