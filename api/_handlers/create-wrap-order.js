@@ -26,7 +26,12 @@ export default async function handler(req, res) {
   const design = cleanDesign(b.design)
   // Only photos uploaded through this site's order-files bucket, and art the design assistant made, are accepted.
   design.photo = design.photo ? storageUrlsOnly([design.photo], 'order-files')?.[0] || '' : ''
-  if (design.art || design.artId) {
+  // Her starting design's own print tile (Shop → Gift wrap): printed as is, the name added in our lettering.
+  const sample = design.path === 'style' && !design.artId ? wrapSettings(settings).samples.find(x => x.key === design.sample && x.print) : null
+  if (sample) {
+    if (design.art !== sample.print) throw new HttpError(400, 'That design couldn’t be found — please pick it again')
+    Object.assign(design, { nameMode: 'typeset', artName: '', artPrompt: `Her design: ${sample.name}`, photo: '' })
+  } else if (design.art || design.artId) {
     const { data: art } = design.artId ? await supabase.from('wrap_designs').select('*').eq('id', design.artId).maybeSingle() : { data: null }
     if (!art || art.image_url !== design.art) throw new HttpError(400, 'That design couldn’t be found — please create it again')
     // What the art was actually made with comes from our record, not the browser.

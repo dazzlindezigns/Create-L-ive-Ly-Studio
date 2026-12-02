@@ -27,13 +27,20 @@ export default async function handler(req, res) {
   const wrap = wrapSettings({ gift_wrap: raw })
   if (!wrap.open) throw new HttpError(400, 'Gift wrap orders are paused right now — check back soon!')
 
-  const description = String(b.prompt || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
-  const sample = wrap.samples.find(x => x.key === b.sample) || null
-  const photo = storageUrlsOnly([b.photo], 'order-files')?.[0] || null
+  // mode: 'style' = recreate one of her starting designs with their name, 'photo' = their photo around a theme,
+  // 'describe' = from their own description (see PATHS in src/lib/giftWrap.js).
+  const mode = ['style', 'photo', 'describe'].includes(b.mode) ? b.mode : 'describe'
+  const description = String(b.prompt || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600)
+  const themes = (Array.isArray(b.themes) ? b.themes : []).filter(t => GIFT_WRAP.themes.includes(t)).slice(0, 6)
+  const sample = mode === 'style' ? wrap.samples.find(x => x.key === b.sample) || null : null
+  const photo = mode === 'photo' ? storageUrlsOnly([b.photo], 'order-files')?.[0] || null : null
   const photoStyle = PHOTO_STYLES.some(([k]) => k === b.photoStyle) ? b.photoStyle : 'cartoon'
   const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f\u007f"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
   const label = b.nameMode === 'typeset' ? '' : nameLabel({ name: clean(b.name, 40), age: clean(b.age, 10) })
-  if (!description && !sample && !photo) throw new HttpError(400, 'Describe the design you want, pick a starting style or add a photo')
+  if (mode === 'style' && !sample) throw new HttpError(400, 'Pick one of our designs')
+  if (mode === 'photo' && !photo) throw new HttpError(400, 'Add their photo first')
+  if (mode === 'photo' && !themes.length && !description) throw new HttpError(400, 'Pick a theme for the design')
+  if (mode === 'describe' && description.length < 8) throw new HttpError(400, 'Describe your design — the more detail, the better')
   const background = GIFT_WRAP.backgrounds.find(([n]) => n === b.background)?.[0] || ''
 
   // Limits: a few designs per visitor per hour/day, and a daily total for the whole site.
@@ -60,21 +67,24 @@ export default async function handler(req, res) {
     parts.push({ text: caption }, { inlineData: { mimeType: img.headers.get('content-type') || 'image/jpeg', data: buf.toString('base64') } })
     return true
   }
-  const hasStyle = sample && await attach(sample.image.startsWith('/') ? `${APP_URL}${sample.image}` : sample.image, 'STYLE REFERENCE (match this look only):')
+  const hasStyle = sample && await attach(sample.image.startsWith('/') ? `${APP_URL}${sample.image}` : sample.image, 'THE DESIGN TO RECREATE:')
+  if (sample && !hasStyle) throw new HttpError(502, 'That design couldn’t be loaded — please try again')
   const hasPhoto = photo && await attach(photo, 'PHOTO OF THE PERSON to feature:')
   if (photo && !hasPhoto) throw new HttpError(400, 'That photo couldn’t be loaded — please upload it again')
   const prompt = [
     'Create ONE square tile of a seamless, repeating personalized gift-wrapping-paper pattern.',
-    'Look: a joyful, densely packed all-over pattern of cut-out elements — characters and themed clipart placed close together at different sizes and angles, each one a clean cut-out with no frames, borders, circles or boxes around it, on a',
-    background ? `${background.toLowerCase()} background.` : 'light background.',
-    description && `Theme and what to include: ${description}.`,
-    hasStyle && 'Match the illustration style, colors, density and character style of the style reference, but create new artwork; do not copy any names or words from it.',
+    !hasStyle && `Look: a joyful, densely packed all-over pattern of cut-out elements — characters and themed clipart placed close together at different sizes and angles, each one a clean cut-out with no frames, borders, circles or boxes around it, on a ${background ? background.toLowerCase() : 'light'} background.`,
+    themes.length && `Theme: ${themes.join(', ').toLowerCase()}.`,
+    description && (mode === 'describe' ? `The customer's design idea — follow it closely: ${description}.` : `Also include: ${description}.`),
+    hasStyle && 'Recreate the attached wrapping paper design as closely as possible — the same characters, outfits, clipart, colors, background and density — as a square repeat tile. The ONLY change is the lettering, as described next.',
     hasPhoto && (photoStyle === 'cutout'
       ? 'Feature the person from the photo as REAL PHOTO cut-outs: the background fully removed, their face and features kept exactly as in the photo, shown 3 to 5 times at different sizes among the clipart. No frames or circles.'
       : 'Feature the person from the photo as a cute, friendly illustrated cartoon character (keep their skin tone, hair style, hair color and features recognizable), shown 3 to 5 times in different playful poses as cut-out characters. No frames or circles.'),
-    label
+    label && hasStyle
+      ? `Replace every name or word in it with "${label}" in the same lettering style, spelled EXACTLY "${label}", letter for letter; no other words, letters or numbers.`
+      : label
       ? `Write the words "${label}" 3 to 5 times across the tile in big, bold, bubbly lettering with a thick white outline and a soft drop shadow, like personalized wrapping paper. Spell it EXACTLY "${label}", letter for letter, and write no other words, letters or numbers.`
-      : 'Absolutely NO words, letters, numbers, names, logos, watermarks or text of any kind.',
+      : hasStyle ? 'Remove every name, word, letter and number from it — no text of any kind.' : 'Absolutely NO words, letters, numbers, names, logos, watermarks or text of any kind.',
     'Bright, crisp, high-quality illustration suitable for printing. Elements spread across the whole tile; the left/right and top/bottom edges must continue seamlessly so the tile repeats with no visible seams.',
     'Original artwork only — no trademarked or copyrighted characters (no cartoon or movie characters) or brand logos. Family-friendly.',
   ].filter(Boolean).join(' ')
@@ -99,7 +109,7 @@ export default async function handler(req, res) {
   const { error: upErr } = await supabase.storage.from('order-files').upload(path, Buffer.from(out.data, 'base64'), { contentType: out.mimeType || 'image/png' })
   if (upErr) throw new HttpError(500, upErr.message)
   const url = supabase.storage.from('order-files').getPublicUrl(path).data.publicUrl
-  const summary = description || (sample ? `Inspired by ${sample.name}` : 'From their photo')
+  const summary = sample ? `Her design: ${sample.name}` : [themes.join(', '), description].filter(Boolean).join(' — ') || 'From their photo'
   const { data: row, error } = await supabase.from('wrap_designs')
     .insert({ image_url: url, prompt: summary, ip_hash: ipHash, name: label || null, photo_url: photo, photo_style: photo ? photoStyle : null }).select('id').single()
   if (error) throw new HttpError(500, /name|photo/.test(error.message) ? 'The design assistant is being set up — please try again soon' : error.message)

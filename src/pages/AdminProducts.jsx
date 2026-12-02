@@ -537,18 +537,18 @@ function GiftWrapManager({ raw, onSave, flash }) {
     return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples.map(x => ({ ...x })), dailyCap: raw?.dailyCap || '' }
   }
   const [v, setV] = useState(toForm)
-  const [uploading, setUploading] = useState(-1)
+  const [uploading, setUploading] = useState('')
   const saved = JSON.stringify(toForm())
   useEffect(() => setV(JSON.parse(saved)), [saved])
   const changed = JSON.stringify(v) !== saved
   const setSample = (i, patch) => setV(x => ({ ...x, samples: x.samples.map((y, j) => j === i ? { ...y, ...patch } : y) }))
   const move = (i, dir) => setV(x => { const l = [...x.samples]; const [y] = l.splice(i, 1); l.splice(i + dir, 0, y); return { ...x, samples: l } })
-  const upload = async (i, e) => {
+  const upload = async (i, e, field = 'image') => {
     const file = e.target.files[0]; e.target.value = ''
     if (!file) return
-    setUploading(i)
-    try { setSample(i, { image: await uploadFile(file, 'product-images', { auth: true }) }) }
-    catch (err) { flash(err.message, 'error') } finally { setUploading(-1) }
+    setUploading(`${i}-${field}`)
+    try { setSample(i, { [field]: await uploadFile(file, 'product-images', { auth: true }) }) }
+    catch (err) { flash(err.message, 'error') } finally { setUploading('') }
   }
   const save = () => {
     const missing = v.samples.find(x => !x.name.trim() || !x.image)
@@ -580,17 +580,27 @@ function GiftWrapManager({ raw, onSave, flash }) {
 
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
         <div style={ui.label}>Starting designs</div>
-        <p style={{ ...ui.hint, marginTop: 0 }}>Shown on the gift wrap page under “Start with a style you love”. When a customer picks one, the design assistant makes a fresh pattern in that style — the picture itself isn't printed, so names in it don't matter.</p>
+        <p style={{ ...ui.hint, marginTop: 0 }}>Shown on the gift wrap page under “Start with a style you love”. Customers pick one and add their name. For an exact match, add its <strong>name-free print tile</strong> (a square repeat of the pattern with no names, at least 1500 × 1500 px) — that's printed as is with their name on top.</p>
         {v.samples.map((x, i) => (
           <div key={x.key || i} style={styles.wrapSample}>
-            <label style={{ ...styles.wrapThumb, backgroundImage: x.image ? `url("${x.image}")` : 'none', opacity: uploading === i ? 0.5 : 1 }} title="Tap to change the picture">
+            <label style={{ ...styles.wrapThumb, backgroundImage: x.image ? `url("${x.image}")` : 'none', opacity: uploading === `${i}-image` ? 0.5 : 1 }} title="Tap to change the picture">
               <input type="file" accept="image/*" onChange={e => upload(i, e)} style={{ display: 'none' }} />
-              {!x.image && (uploading === i ? '…' : '+ Photo')}
+              {!x.image && (uploading === `${i}-image` ? '…' : '+ Photo')}
             </label>
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <Input value={x.name} maxLength={60} placeholder="Name (e.g. Pink Holiday Wish)" onChange={e => setSample(i, { name: e.target.value })} style={{ padding: '8px 10px', fontSize: 14, fontWeight: 700 }} />
               <Input value={x.kicker} maxLength={60} placeholder="Small label (e.g. Holiday • Name + character)" onChange={e => setSample(i, { kicker: e.target.value })} style={{ padding: '8px 10px', fontSize: 13 }} />
               <TextArea rows={2} value={x.text} maxLength={240} placeholder="A line about it" onChange={e => setSample(i, { text: e.target.value })} style={{ padding: '8px 10px', fontSize: 13 }} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <label style={{ ...styles.wrapThumb, width: 44, height: 44, fontSize: 10, backgroundImage: x.print ? `url("${x.print}")` : 'none', opacity: uploading === `${i}-print` ? 0.5 : 1 }} title="Name-free print tile">
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => upload(i, e, 'print')} style={{ display: 'none' }} />
+                  {!x.print && (uploading === `${i}-print` ? '…' : '+ Tile')}
+                </label>
+                <span style={{ ...ui.hint, marginTop: 0, flex: 1 }}>
+                  {x.print ? <>Print tile ✓ — customers get this design exactly, with their name added in our lettering. <button type="button" onClick={() => setSample(i, { print: '' })} style={styles.inlineLink}>Remove</button></>
+                    : 'Name-free print tile (optional): one square repeat of this pattern with no names. Without it, the design assistant recreates the design with their name.'}
+                </span>
+              </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <button type="button" onClick={() => move(i, -1)} disabled={i === 0} style={{ ...styles.fileBtn, opacity: i === 0 ? 0.3 : 1 }} aria-label="Move up">▲</button>
@@ -1155,6 +1165,7 @@ const styles = {
   multiBox: { marginTop: 8, padding: '10px 12px', borderRadius: 12, background: '#fff', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 },
   choiceImg: { width: 38, height: 38, borderRadius: 10, border: '1.5px dashed var(--border)', background: 'var(--card2) center / cover no-repeat', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, cursor: 'pointer' },
   choiceImgX: { position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: '50%', border: 'none', background: 'var(--dark)', color: '#fff', fontSize: 12, lineHeight: '18px', padding: 0, cursor: 'pointer' },
+  inlineLink: { font: 'inherit', background: 'none', border: 'none', padding: 0, color: 'var(--secondary)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' },
   wrapSample: { display: 'flex', gap: 10, alignItems: 'flex-start', padding: 10, marginBottom: 8, borderRadius: 12, border: '1px solid var(--border)', background: '#fff' },
   wrapThumb: { width: 76, height: 76, flexShrink: 0, borderRadius: 10, border: '1.5px dashed var(--border)', background: 'var(--card2) center / cover no-repeat', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: 'var(--secondary)', cursor: 'pointer' },
   fileRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', marginBottom: 6, borderRadius: 12, border: '1px solid var(--border)', background: '#fff' },

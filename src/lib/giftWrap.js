@@ -20,7 +20,8 @@ export function cleanSamples(list) {
       name: text(x?.name, 60),
       kicker: text(x?.kicker, 60),
       text: text(x?.text, 240),
-      image: imageUrl(x?.image),
+      image: imageUrl(x?.image), // the picture customers see
+      print: imageUrl(x?.print), // optional name-free square pattern tile: printed as is, the name added in our lettering
     }))
     .filter(x => x.name && x.image)
     .slice(0, MAX_SAMPLES)
@@ -48,6 +49,13 @@ export function cleanWrapSettings(v = {}) {
 export const scaleInches = (key) => (GIFT_WRAP.scales.find(([k]) => k === key) || GIFT_WRAP.scales[1])[2]
 export const sizeOf = (key) => GIFT_WRAP.sizes.find(z => z.key === key) || null
 
+// The three ways to design: her starting design (+ optional name), their photo around a theme, or a description.
+export const PATHS = [
+  ['style', 'Start with a style', 'Pick one of our designs and add a name'],
+  ['photo', 'Design my own', 'Upload a photo — we put them into a themed design'],
+  ['describe', 'Describe your design', 'Tell us your idea and we create it'],
+]
+
 export const PHOTO_STYLES = [['cartoon', 'Cartoon character', 'Turned into an illustrated character in the design’s style'], ['cutout', 'Real photo cut-out', 'Their real photo with the background removed']]
 // How the name appears: drawn into the art by the design assistant (matches the style; check the spelling),
 // or typeset by us on top (exact spelling, our lettering).
@@ -58,6 +66,9 @@ export const NAME_MODES = [['art', 'Drawn into the design'], ['typeset', 'Our ex
 export function cleanDesign(d = {}) {
   const colors = GIFT_WRAP.backgrounds.map(([n]) => n)
   return {
+    path: oneOf(d.path, PATHS.map(([k]) => k)) || 'style',
+    sample: text(d.sample, 40),
+    themes: (Array.isArray(d.themes) ? d.themes : []).filter(t => GIFT_WRAP.themes.includes(t)).slice(0, 6),
     size: oneOf(d.size, GIFT_WRAP.sizes.map(z => z.key)),
     quantity: Math.max(1, Math.min(MAX_ROLLS, parseInt(d.quantity, 10) || 1)),
     background: oneOf(d.background, colors) || colors[0],
@@ -82,8 +93,7 @@ export const nameLabel = (d) => [d.name, d.age].filter(Boolean).join(' · ')
 // What's missing before they can order (null when ready).
 export function designProblem(d) {
   if (!d.size) return 'Pick a paper size'
-  if (!d.art && !d.name) return 'Create your design first (or type a name for a simple name pattern)'
-  if (d.photo && !d.art) return 'Tap “Create my design” to put their photo into the design'
+  if (!d.art) return d.path === 'style' ? (d.sample ? 'Tap “Make it with my name” to create your design' : 'Pick one of our designs') : d.path === 'photo' && !d.photo ? 'Add their photo' : 'Tap “Create my design” first'
   // A name drawn into the art can't be changed afterwards — the art has to be made again.
   const label = nameLabel(d)
   if (d.art && d.nameMode === 'art' && label !== (d.artName || '')) return d.artName ? `This design says “${d.artName}” — make a new version for ${label ? `“${label}”` : 'no name'}, or use our exact lettering` : 'This design has no name in it — make a new version, or use our exact lettering'
@@ -95,7 +105,8 @@ export function designLines(d) {
   const font = GIFT_WRAP.fonts.find(([k]) => k === d.font)?.[1]
   const scale = GIFT_WRAP.scales.find(([k]) => k === d.scale)
   return [
-    ['Design art', d.art ? (d.artPrompt ? `Created from “${d.artPrompt}”` : 'Created with the design assistant') : 'None (solid background)'],
+    ['Designed by', PATHS.find(([k]) => k === d.path)?.[1]],
+    ['Design art', d.art ? (d.artPrompt ? (d.path === 'style' ? d.artPrompt : `Created from “${d.artPrompt}”`) : 'Created with the design assistant') : 'None (solid background)'],
     ['Photo', d.photo ? (d.photoStyle === 'cutout' ? 'Their photo as a real cut-out' : 'Their photo as a cartoon character') : ''],
     ['Background', d.background],
     ['Name or message', d.name && `“${d.name}”${d.age ? ` · ${d.age}` : ''} (${d.art && d.nameMode === 'art' ? 'drawn into the design' : `${font} lettering`})`],
