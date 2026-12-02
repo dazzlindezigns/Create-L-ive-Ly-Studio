@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { fmt, round2 } from '../lib/money'
-import { BRAND, COLLECTIONS, STICKER_BAR, REFUND_POLICY, PARTNER_PROGRAM } from '../brand'
+import { BRAND, SHOP_COLLECTIONS as COLLECTIONS, STICKER_BAR, REFUND_POLICY, PARTNER_PROGRAM, GIFT_WRAP } from '../brand'
 import { cartTotals, tiersFromSettings, tierFor, lineFormat, unitPrice, offersDigital, offersPhysical, isSticker, optionGroups, resolveOptions, licenseFromSettings, asksUse, digitalFiles, hasSwatches, isMultiPick, isTextInput } from '../lib/cart'
 import { ui, Button, Field, Input, Select, Loading, Modal } from '../components/ui'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
@@ -154,8 +154,12 @@ export default function ShopProducts() {
           <div ref={barRef} className="scroll-x" style={styles.filters}>
             {filters.map((f, i) => (
               <button key={f.key} onClick={() => pickCollection(f.key)} aria-current={active.key === f.key ? 'true' : undefined}
-                style={{ ...styles.filter, ...(active.key === f.key ? styles.filterOn : {}), ...(i === 0 ? { marginLeft: 'auto' } : {}), ...(i === filters.length - 1 ? { marginRight: 'auto' } : {}) }}>{f.label}</button>
+                style={{ ...styles.filter, ...(active.key === f.key ? styles.filterOn : {}), ...(i === 0 ? { marginLeft: 'auto' } : {}) }}>{f.label}</button>
             ))}
+            {/* Custom Gift Wrap is its own page (design + proof), linked from the collection bar */}
+            <Link to={GIFT_WRAP.path} style={{ ...styles.filter, marginRight: 'auto', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {GIFT_WRAP.name} <span style={styles.newMini}>{GIFT_WRAP.badge}</span>
+            </Link>
           </div>
         </nav>
         {shown.length === 0 ? (
@@ -736,6 +740,7 @@ const styles = {
   bulkStrip: { textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--secondary)', background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 50, padding: '8px 14px', marginBottom: 16 },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(46%, 220px), 1fr))', gap: 14 },
   tile: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 16, overflow: 'hidden', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit' },
+  newMini: { background: 'var(--primary)', color: '#fff', fontSize: 9.5, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '2px 6px', borderRadius: 50 },
   tileFeatured: { borderColor: 'var(--primary)', boxShadow: '0 0 0 1px var(--primary), 0 8px 22px color-mix(in srgb, var(--primary) 18%, transparent)' },
   featuredTag: { position: 'absolute', top: 8, right: 8, background: 'var(--dark)', color: '#fff', fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', padding: '3px 8px', borderRadius: 6 },
   imgWrap: { aspectRatio: '1', background: 'var(--card2)' },

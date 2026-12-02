@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { BRAND, COLLECTIONS, PARTNERS, SITE, STICKER_BAR, FINDS } from '../brand'
+import { BRAND, SHOP_COLLECTIONS, PARTNERS, SITE, STICKER_BAR, FINDS, GIFT_WRAP } from '../brand'
 import { FindCard } from './Finds'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { api } from '../lib/api'
@@ -72,7 +72,7 @@ export default function Home() {
           <span style={s.hint}>Your destination for all things custom</span>
         </div>
         <div className="grid-2">
-          {COLLECTIONS.filter(c => !c.featured).map(c => (
+          {SHOP_COLLECTIONS.filter(c => !c.featured).map(c => (
             <Link key={c.key} to={`/shop/products?c=${c.key}`} style={s.tile}>
               <div style={s.thumb}><img src={c.image} alt={`${BRAND.name} ${c.name}`} loading="lazy" style={s.thumbImg} /></div>
               <div style={{ padding: '20px 22px 24px' }}>
@@ -83,6 +83,17 @@ export default function Home() {
               </div>
             </Link>
           ))}
+          {/* Custom Gift Wrap took Elevate's spot — its own page, not a shop collection */}
+          <Link to={GIFT_WRAP.path} style={{ ...s.tile, position: 'relative' }}>
+            <span style={s.newTag}>{GIFT_WRAP.badge}</span>
+            <div style={s.thumb}><img src={GIFT_WRAP.tileImage} alt={`${BRAND.name} ${GIFT_WRAP.name}`} loading="lazy" style={s.thumbImg} /></div>
+            <div style={{ padding: '20px 22px 24px' }}>
+              <div style={s.tileKicker}>{BRAND.name}</div>
+              <div style={s.tileName}>{GIFT_WRAP.name}</div>
+              <p style={s.tileDesc}>{GIFT_WRAP.tileText}</p>
+              <div style={s.go}>Design yours →</div>
+            </div>
+          </Link>
         </div>
       </section>
 
@@ -228,6 +239,7 @@ const s = {
   sectionHead: { display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 18 },
   h2: { fontFamily: "'Playfair Display', Georgia, serif", fontSize: 30, fontWeight: 600 },
   hint: { fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--muted)' },
+  newTag: { position: 'absolute', top: 14, left: 14, zIndex: 1, background: 'var(--primary)', color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', padding: '5px 11px', borderRadius: 50, boxShadow: '0 4px 12px rgba(0,0,0,0.15)' },
   tile: { display: 'block', borderRadius: 22, overflow: 'hidden', border: '1px solid var(--border)', background: 'rgba(255,255,255,0.9)', boxShadow: '0 12px 35px rgba(148,82,103,0.06)', textDecoration: 'none', color: 'inherit' },
   thumb: { aspectRatio: '2 / 1', overflow: 'hidden', background: '#FFF8F0', borderBottom: '1px solid var(--border)' },
   thumbImg: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },

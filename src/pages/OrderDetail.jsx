@@ -93,7 +93,7 @@ export default function OrderDetail() {
         <section style={ui.card}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
             <div style={{ minWidth: 0 }}>
-              <div style={ui.eyebrow}>{{ shop: 'Shop order', digital: 'Digital order', custom: order.source === 'invoice' ? 'Invoice' : 'Custom request' }[flow]} · #{order.id.slice(0, 8)}</div>
+              <div style={ui.eyebrow}>{{ shop: 'Shop order', digital: 'Digital order', custom: order.source === 'invoice' ? 'Invoice' : order.source === 'wrap' ? '🎁 Gift wrap order' : 'Custom request' }[flow]} · #{order.id.slice(0, 8)}</div>
               <h1 style={{ ...ui.h1, fontSize: 24, marginTop: 4 }}>{order.customer_name}</h1>
               <div style={{ ...ui.muted, marginTop: 4 }}>
                 <a href={`mailto:${order.customer_email}`}>{order.customer_email}</a>

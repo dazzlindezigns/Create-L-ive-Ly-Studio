@@ -20,6 +20,7 @@ import PartnerPage from './pages/PartnerPage'
 import ReviewPage from './pages/ReviewPage'
 import { PrivacyPage, TermsPage } from './pages/Legal'
 import Finds from './pages/Finds'
+import GiftWrap from './pages/GiftWrap'
 
 const admin = (el) => <RequireAdmin>{el}</RequireAdmin>
 
@@ -41,6 +42,7 @@ export default function App() {
         <Route path="/partner/:token" element={<PartnerPage />} />
         <Route path="/review/:orderId" element={<ReviewPage />} />
         <Route path="/finds" element={<Finds />} />
+        <Route path="/gift-wrap" element={<GiftWrap />} />
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
 

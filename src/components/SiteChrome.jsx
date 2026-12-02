@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
-import { BRAND, COLLECTIONS, BUILT_BY, FINDS } from '../brand'
+import { BRAND, SHOP_COLLECTIONS, BUILT_BY, FINDS, GIFT_WRAP } from '../brand'
 
 const LINKS = [
   { to: '/shop/products', label: 'Shop' },
   { to: '/#sticker-bar', label: 'Sticker Bar' },
+  { to: GIFT_WRAP.path, label: 'Gift Wrap' },
   { to: '/finds', label: 'Finds' },
   { to: '/#about', label: 'About' },
 ]
@@ -50,7 +51,8 @@ export function SiteFooter() {
           <div style={styles.footHead}>Shop</div>
           <Link to="/shop/products" style={styles.footLink}>All products</Link>
           <Link to="/finds" style={styles.footLink}>{FINDS.title}</Link>
-          {COLLECTIONS.map(c => <Link key={c.key} to={`/shop/products?c=${c.key}`} style={styles.footLink}>{c.name}</Link>)}
+          {SHOP_COLLECTIONS.map(c => <Link key={c.key} to={`/shop/products?c=${c.key}`} style={styles.footLink}>{c.name}</Link>)}
+          <Link to={GIFT_WRAP.path} style={styles.footLink}>{GIFT_WRAP.name}</Link>
         </div>
         <div>
           <div style={styles.footHead}>Custom</div>

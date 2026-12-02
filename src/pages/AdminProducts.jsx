@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { api, uploadFile, APP_URL } from '../lib/api'
 import { fmt, round2 } from '../lib/money'
-import { COLLECTIONS, STICKER_BAR, SHOP_CLOSED_TEMPLATE, PARTNER_PROGRAM, FINDS } from '../brand'
+import { COLLECTIONS, STICKER_BAR, SHOP_CLOSED_TEMPLATE, PARTNER_PROGRAM, FINDS, GIFT_WRAP } from '../brand'
 import { normalizeTiers, tiersFromSettings, optionGroups, licenseFromSettings, digitalFiles } from '../lib/cart'
 import { cleanSets, groupFromSet, applySet } from '../lib/optionSets'
 import { orderProducts, featuredIds, shopSort, isNew, MAX_FEATURED } from '../lib/shopOrder'
+import { wrapSettings, cleanWrapSettings } from '../lib/giftWrap'
 import FindsManager from '../components/FindsManager'
 import Nav from '../components/Nav'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal, useFlash } from '../components/ui'
@@ -65,6 +66,7 @@ export default function AdminProducts() {
   const saveSetting = async (key, raw, msg = 'Saved') => {
     const value = key === 'stack_save_tiers' ? normalizeTiers(raw).reverse()
       : key === 'business_license' ? licenseFromSettings({ business_license: raw })
+      : key === 'gift_wrap' ? cleanWrapSettings(raw)
       : ['shop_shipping_fee', 'shop_free_shipping_over'].includes(key) ? Math.max(0, Number(raw) || 0) : raw
     const { error } = await supabase.from('settings').upsert({ key, value })
     if (error) return flash(error.message, 'error')
@@ -197,6 +199,7 @@ export default function AdminProducts() {
             template={SHOP_CLOSED_TEMPLATE} />
           <SettingField label="In-person payment instructions (shown on quotes)" value={settings.in_person_payment_note || ''} onSave={v => saveSetting('in_person_payment_note', v)} />
           <LicenseSettings license={licenseFromSettings(settings)} onSave={v => saveSetting('business_license', v)} />
+          <WrapSettings wrap={wrapSettings(settings)} onSave={v => saveSetting('gift_wrap', v)} />
           <p style={ui.hint}>Open/close the shop from the Orders dashboard.</p>
         </Modal>
       )}
@@ -517,6 +520,38 @@ function StackTiers({ value, onSave }) {
         {tiers.length < 6 && <Button small variant="ghost" onClick={() => setTiers(prev => [...prev, { min: (Number(prev.at(-1)?.min) || 1) + 2, pct: (Number(prev.at(-1)?.pct) || 0) + 5 }])}>+ Add tier</Button>}
         {changed && <Button small onClick={() => onSave(tiers)}>Save tiers</Button>}
       </div>
+    </div>
+  )
+}
+
+// Custom Gift Wrap (/gift-wrap): taking orders on/off, price per size, and the notice bar at the top of the page.
+function WrapSettings({ wrap, onSave }) {
+  const toForm = (w) => ({ open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])) })
+  const [v, setV] = useState(() => toForm(wrap))
+  const saved = JSON.stringify(toForm(wrap))
+  useEffect(() => setV(JSON.parse(saved)), [saved])
+  const changed = JSON.stringify(v) !== saved
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <div style={ui.label}>{GIFT_WRAP.name}</div>
+        <a href={GIFT_WRAP.path} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 700 }}>View page ↗</a>
+      </div>
+      <label style={{ ...styles.check, fontSize: 13 }}>
+        <input type="checkbox" checked={v.open} onChange={e => setV(x => ({ ...x, open: e.target.checked }))} /> Taking gift wrap orders
+      </label>
+      <div style={ui.row}>
+        {GIFT_WRAP.sizes.map(z => (
+          <Field key={z.key} label={`${z.label} price ($)`} style={{ flex: 1, minWidth: 130 }}>
+            <Input type="number" min={0} step="0.01" value={v.prices[z.key] ?? ''} onChange={e => setV(x => ({ ...x, prices: { ...x.prices, [z.key]: e.target.value } }))} />
+          </Field>
+        ))}
+      </div>
+      <Field label="Notice bar at the top of the page (leave blank to hide)" style={{ marginTop: 10 }}>
+        <Input value={v.notice} maxLength={200} onChange={e => setV(x => ({ ...x, notice: e.target.value }))} placeholder="e.g. Holiday orders: order by Dec 15 for shipping" />
+      </Field>
+      <div style={ui.hint}>Shipping uses your flat shipping fee above (free over your free-shipping amount). Orders arrive paid and go straight to “Send the proof”.</div>
+      {changed && <Button small style={{ marginTop: 8 }} onClick={() => onSave({ ...v, prices: Object.fromEntries(Object.entries(v.prices).map(([k, p]) => [k, Number(p) || 0])) })}>Save gift wrap</Button>}
     </div>
   )
 }

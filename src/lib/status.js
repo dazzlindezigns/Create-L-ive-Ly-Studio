@@ -79,7 +79,7 @@ export function nextStep(o) {
     case 'quote_sent': case 'invoice_sent':
       return { waiting: 'Waiting for the customer to sign and pay.', short: 'Waiting on payment' }
     case 'payment_pending':
-      return { waiting: flow === 'custom' ? 'Waiting for the customer to pay.' : 'They started checkout but haven’t paid. Nothing to do — it moves forward by itself once they pay.', short: 'Not paid yet' }
+      return { waiting: flow === 'custom' && o.source !== 'wrap' ? 'Waiting for the customer to pay.' : 'They started checkout but haven’t paid. Nothing to do — it moves forward by itself once they pay.', short: 'Not paid yet' }
     case 'confirmed':
       if (flow === 'custom') return { label: '🖼 Send the proof', action: 'proof', short: 'Send proof', hint: 'Upload the design below and email it for approval.',
         alt: { label: 'No proof needed — start making', status: 'in_production', email: 'in_production' } }
@@ -115,7 +115,7 @@ export const TODO_PRIORITY = {
 const WAITING = ['quote_sent', 'invoice_sent', 'payment_pending', 'proof_sent', 'ready_for_pickup', 'shipped']
 
 // A shop checkout that wasn't paid within a day is abandoned (Stripe's link has expired).
-export const isAbandoned = (o) => o.source === 'shop' && o.status === 'payment_pending' && Date.now() - new Date(o.created_at) > 86400000
+export const isAbandoned = (o) => ['shop', 'wrap'].includes(o.source) && o.status === 'payment_pending' && Date.now() - new Date(o.created_at) > 86400000
 
 export const FILTER_TABS = [
   { key: 'todo',    label: 'To do',   badge: true, match: (o) => o.status in TODO_PRIORITY },

@@ -147,6 +147,7 @@ export default function Dashboard() {
                   <span>{new Date(o.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
                   {o.source === 'shop' && <span style={styles.pill}>Shop</span>}
                   {o.source === 'invoice' && <span style={styles.pill}>Invoice</span>}
+                  {o.source === 'wrap' && <span style={styles.pill}>🎁 Gift wrap</span>}
                   {o.fulfillment === 'shipping' && <span style={styles.pill}>Ships</span>}
                   {o.fulfillment === 'digital' && <span style={styles.pill}>Digital</span>}
                   {o.need_by && <span style={{ color: dueColor(o.need_by), fontWeight: 600 }}>Due {new Date(o.need_by + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}

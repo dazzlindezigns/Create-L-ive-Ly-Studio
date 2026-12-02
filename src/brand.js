@@ -67,9 +67,52 @@ export const COLLECTIONS = [
     description: 'Discover beautiful digital papers, seamless patterns, creative backgrounds, and downloadable designs for your next creative project.' },
   { key: 'vendors', name: 'Vendors', image: '/img/vendors.webp', blurb: 'Branded essentials, business accessories & display pieces',
     description: 'Elevate your vendor table with branded essentials, business accessories, display pieces, and products designed to help your business make an impression.' },
-  { key: 'elevate', name: 'Elevate', image: '/img/elevate.webp', blurb: 'Empowering apparel, inspirational mugs & journals',
+  // Retired: replaced on the site by Custom Gift Wrap (GIFT_WRAP). Kept so any Elevate products still show in admin.
+  { key: 'elevate', name: 'Elevate', retired: true, image: '/img/elevate.webp', blurb: 'Empowering apparel, inspirational mugs & journals',
     description: 'Wear your confidence and sip with purpose. Discover empowering apparel, inspirational mugs, journals, and everyday essentials designed to encourage and inspire.' },
 ]
+
+// Collections customers see (shop filters, homepage, footer). Retired ones stay in COLLECTIONS for admin only.
+export const SHOP_COLLECTIONS = COLLECTIONS.filter(c => !c.retired)
+
+// Custom Gift Wrap (/gift-wrap): personalized wrapping paper ordered and paid online, then made through the
+// custom flow (digital proof + revisions before printing). Copy comes from her gift wrap site.
+// Prices, the holiday notice and "taking orders" are edited in Shop → Shop settings (settings.gift_wrap).
+export const GIFT_WRAP = {
+  name: 'Custom Gift Wrap',
+  path: '/gift-wrap',
+  badge: 'New',
+  kicker: 'Personalized gift wrap • Birthdays • Holidays • Big surprises',
+  headline: 'Make their gift part of the',
+  headlineAccent: 'celebration',
+  intro: 'Wrapping paper made just for them — their name, their favorite things, their big day. Before the bow comes off, they already know this gift was made with them in mind.',
+  tileImage: '/img/gift-wrap/pink-teal-cutie.webp',
+  tileText: 'Personalized wrapping paper with their name, their photo or their favorite things — made just for them.',
+  finish: 'Satin-finish paper',
+  // Sizes customers pick from. `price` is the default until she sets her own in Shop settings.
+  sizes: [
+    { key: '2x3', label: '2 ft × 3 ft', note: 'Small boxes & everyday gifts', price: 19.99, ratio: 2 / 3 },
+    { key: '2x6', label: '2 ft × 6 ft', note: 'Big boxes & big surprises', price: 24.99, ratio: 1 / 3 },
+  ],
+  revisions: 2,
+  notice: 'Holiday orders: order by Dec 15 for shipping · local pickup through Dec 23',
+  samples: [
+    { key: 'cutie', name: 'Pink & Teal Cutie', kicker: 'Character', image: '/img/gift-wrap/pink-teal-cutie.webp', text: 'Sweet puff-bun girls, hearts and sparkles — add their name to make it theirs.' },
+    { key: 'holiday', name: 'Pink Holiday Wish', kicker: 'Holiday • Name + character', image: '/img/gift-wrap/pink-holiday-wish.webp', text: 'Their name in script with candy canes, ornaments and a cozy character.' },
+    { key: 'race', name: 'Ready to Race', kicker: 'Birthday • Name + character', image: '/img/gift-wrap/ready-to-race.webp', text: 'Fast cars, checkered flags and their name in bold — made for little racers.' },
+  ],
+  themes: ['Characters', 'Florals', 'Holiday', 'Birthday', 'Gingham', 'Confetti', 'Sports', 'Baby shower', 'Graduation', 'Faith'],
+  // Background colors for the preview and the order (name + swatch).
+  backgrounds: [
+    ['Blush pink', '#FFE4EA'], ['Hot pink', '#E85C8A'], ['Lavender', '#E6DDF3'], ['Teal', '#7CCFC9'], ['Sky blue', '#BFE3F7'],
+    ['Navy', '#22335C'], ['Red', '#D23A3A'], ['Holiday green', '#2E7D4F'], ['Gold', '#E8C46A'], ['Cream', '#FFF8EC'], ['White', '#FFFFFF'], ['Black', '#1E1B1D'],
+  ],
+  occasions: [
+    ['Birthdays', 'Their name, their age, their party — on every side of the box.'],
+    ['Holidays', 'Personalized paper for the whole family so every gift is easy to spot.'],
+    ['Big surprises', 'Showers, reveals, graduations and “just because” moments.'],
+  ],
+}
 
 // Homepage copy (from her storefront). Edit freely.
 export const SITE = {
