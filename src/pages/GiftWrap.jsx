@@ -4,7 +4,7 @@ import { api, uploadFile } from '../lib/api'
 import { fmt } from '../lib/money'
 import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
 import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES } from '../lib/giftWrap'
-import { drawTile, drawSheet, loadDesignImages, loadFonts, bgHex } from '../lib/wrapRender'
+import { drawTile, drawSheet, loadDesignImages, loadFonts, bgHex, tileInches } from '../lib/wrapRender'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal } from '../components/ui'
 
@@ -67,7 +67,7 @@ export default function GiftWrap() {
                   {x.kicker && <div style={ui.eyebrow}>{x.kicker}</div>}
                   <div style={s.sampleName}>{x.name}</div>
                   {x.text && <p style={{ ...ui.muted, margin: '6px 0 12px', lineHeight: 1.5 }}>{x.text}</p>}
-                  <button type="button" onClick={() => { set({ path: 'style', sample: x.key, art: x.print || '', artId: '', artPrompt: x.print ? `Her design: ${x.name}` : '', artName: '', nameMode: x.print ? 'typeset' : 'art' }); toBuilder() }} style={s.linkBtn}>Start with this style →</button>
+                  <button type="button" onClick={() => { set({ path: 'style', sample: x.key, art: x.print || '', artId: '', artPrompt: x.print ? `Her design: ${x.name}` : '', artName: '', nameMode: x.print ? 'typeset' : 'art', layout: x.print ? 'tile' : 'sheet' }); toBuilder() }} style={s.linkBtn}>Start with this style →</button>
                 </div>
               </article>
             ))}
@@ -150,6 +150,7 @@ function Builder({ d, set, wrap, settings }) {
   const [versions, setVersions] = useState([]) // design assistant results: [{ id, url, prompt, name, path }]
   const [making, setMaking] = useState(false)
   const [showTip, setShowTip] = useState(false)
+  const [descBg, setDescBg] = useState(false) // describe path: false = their description decides the colors
   const [previewOpen, setPreviewOpen] = useState(false) // phones: the preview opens in a sheet instead of covering the form
   const [inView, setInView] = useState(false)
   const colsRef = useRef(null)
@@ -174,14 +175,14 @@ function Builder({ d, set, wrap, settings }) {
 
   // Her starting design with its own name-free print tile: that's the design — no waiting, the name goes on top.
   const applySample = (x) => set(x.print
-    ? { path: 'style', sample: x.key, art: x.print, artId: '', artPrompt: `Her design: ${x.name}`, artName: '', nameMode: 'typeset' }
+    ? { path: 'style', sample: x.key, art: x.print, artId: '', artPrompt: `Her design: ${x.name}`, artName: '', nameMode: 'typeset', layout: 'tile' }
     : { path: 'style', sample: x.key, art: '', artId: '', artPrompt: '', artName: '', nameMode: 'art' })
   const choosePath = (k) => {
     if (k === d.path) return
     setError('')
     if (k === 'style' && sample) return applySample(sample)
     const last = versions.find(v => v.path === k)
-    set({ path: k, ...(last ? { art: last.url, artId: last.id, artPrompt: last.prompt, artName: last.name || '', nameMode: 'art' } : { art: '', artId: '', artPrompt: '', artName: '', nameMode: 'art' }) })
+    set({ path: k, ...(last ? { art: last.url, artId: last.id, artPrompt: last.prompt, artName: last.name || '', nameMode: 'art', layout: 'sheet' } : { art: '', artId: '', artPrompt: '', artName: '', nameMode: 'art' }) })
   }
   useEffect(() => { if (d.path === 'style' && sample?.print && d.art !== sample.print) applySample(sample) }, [d.sample]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -194,7 +195,7 @@ function Builder({ d, set, wrap, settings }) {
     try {
       const r = await api('generate-wrap-art', { body: {
         mode: d.path, sample: d.sample || null, prompt: d.path === 'style' ? '' : prompt, themes: d.path === 'photo' ? d.themes : [],
-        background: d.path === 'style' ? null : d.background, photo: d.path === 'photo' ? d.photo : null, photoStyle: d.photoStyle,
+        background: d.path === 'style' || (d.path === 'describe' && !descBg) ? null : d.background, photo: d.path === 'photo' ? d.photo : null, photoStyle: d.photoStyle,
         name: d.name, age: d.age, nameMode: 'art',
       } })
       const v = { ...r, path: d.path }
@@ -202,7 +203,7 @@ function Builder({ d, set, wrap, settings }) {
       pick(v)
     } catch (err) { setError(err.message) } finally { setMaking(false) }
   }
-  const pick = (v) => set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art' })
+  const pick = (v) => set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art', layout: 'sheet' })
   const nameChanged = d.art && d.artId && d.nameMode === 'art' && nameLabel(design) !== (d.artName || '')
   const toggleTheme = (t) => set({ themes: d.themes?.includes(t) ? d.themes.filter(x => x !== t) : [...(d.themes || []), t].slice(0, 6) })
 
@@ -257,16 +258,19 @@ function Builder({ d, set, wrap, settings }) {
       </Field>
     </div>
   )
+  // On "Describe your design" the description decides the colors unless they pick one here.
+  const auto = d.path === 'describe' && !descBg
   const backgroundField = (
     <div style={{ marginTop: 12 }}>
       <div style={ui.label}>Background color</div>
       <div style={s.pills}>
+        {d.path === 'describe' && <button type="button" onClick={() => setDescBg(false)} aria-pressed={auto} style={{ ...s.pill, ...(auto ? s.pillOn : {}) }}>From my description</button>}
         {GIFT_WRAP.backgrounds.map(([n, hex]) => (
-          <button key={n} type="button" onClick={() => set({ background: n })} aria-pressed={d.background === n} title={n}
-            style={{ ...s.colorDot, background: hex, ...(d.background === n ? s.colorOn : {}) }}><span style={s.srOnly}>{n}</span></button>
+          <button key={n} type="button" onClick={() => { set({ background: n }); setDescBg(true) }} aria-pressed={!auto && d.background === n} title={n}
+            style={{ ...s.colorDot, background: hex, ...(!auto && d.background === n ? s.colorOn : {}) }}><span style={s.srOnly}>{n}</span></button>
         ))}
       </div>
-      <div style={{ ...ui.hint, marginTop: 4 }}>Picked: <strong>{d.background}</strong></div>
+      <div style={{ ...ui.hint, marginTop: 4 }}>{auto ? 'Your description decides the colors.' : <>Picked: <strong>{d.background}</strong></>}</div>
     </div>
   )
   const makeButton = (label) => (
@@ -399,12 +403,13 @@ function Builder({ d, set, wrap, settings }) {
                     <li><strong>Favorite things</strong> — toys, sports, animals, foods</li>
                     <li><strong>Colors & style</strong> — e.g. pink and gold, cute cartoon, bold and bright</li>
                   </ul>
-                  <div style={{ marginTop: 6 }}><em>Example:</em> “Cute cartoon girls with brown skin and curly puffs in pink Christmas pajamas, with candy canes, ornaments, gifts and gold snowflakes.”</div>
+                  <div style={{ marginTop: 6 }}>Paragraphs and lists are great — the whole thing is used just as you write it. Type <strong>NAME</strong> where the name should go and we fill in the name you enter below.</div>
+                  <div style={{ marginTop: 6 }}><em>Example:</em> “Cute cartoon girls with brown skin and curly puffs in pink Christmas pajamas, with candy canes, ornaments, gifts and gold snowflakes, in bubblegum pink and lavender, polished glossy cartoon style. Include NAME throughout in cute rounded lettering.”</div>
                 </div>
               )}
-              <TextArea rows={4} maxLength={600} value={prompt} onChange={e => setPrompt(e.target.value)} style={{ marginTop: 6 }}
+              <TextArea rows={7} maxLength={4000} value={prompt} onChange={e => setPrompt(e.target.value)} style={{ marginTop: 6 }}
                 placeholder="e.g. Cute cartoon boys with brown skin in red Christmas sweaters and sunglasses, with game controllers, red race cars, Christmas trees and stars" />
-              <div style={{ ...ui.hint, display: 'flex', justifyContent: 'space-between' }}><span>Be specific — tap ⓘ for tips</span><span>{prompt.length}/600</span></div>
+              <div style={{ ...ui.hint, display: 'flex', justifyContent: 'space-between' }}><span>Be specific — tap ⓘ for tips{/\bNAME\b/.test(prompt) ? ` · NAME becomes ${d.name ? `“${nameLabel(design)}”` : 'the name below'}` : ''}</span><span>{prompt.length}/4000</span></div>
               {nameFields}
               {backgroundField}
               {makeButton('✨ Create my design')}
@@ -427,15 +432,19 @@ function Builder({ d, set, wrap, settings }) {
         </Step>
 
         <Step n={3} title="Finishing touches">
-          <div>
-            <div style={ui.label}>Pattern size</div>
-            <div style={s.pills}>
-              {GIFT_WRAP.scales.map(([k, label, inches]) => (
-                <button key={k} type="button" onClick={() => set({ scale: k })} aria-pressed={d.scale === k} style={{ ...s.pill, ...(d.scale === k ? s.pillOn : {}) }}>{label} <span style={{ opacity: 0.7 }}>· repeats every {inches} in</span></button>
-              ))}
+          {d.layout === 'tile' ? (
+            <div>
+              <div style={ui.label}>Pattern size</div>
+              <div style={s.pills}>
+                {GIFT_WRAP.scales.map(([k, label, inches]) => (
+                  <button key={k} type="button" onClick={() => set({ scale: k })} aria-pressed={d.scale === k} style={{ ...s.pill, ...(d.scale === k ? s.pillOn : {}) }}>{label} <span style={{ opacity: 0.7 }}>· repeats every {inches} in</span></button>
+                ))}
+              </div>
+              <div style={{ ...ui.hint, marginTop: 4 }}>Smaller repeats look busier and print sharper.</div>
             </div>
-            <div style={{ ...ui.hint, marginTop: 4 }}>Smaller repeats look busier and print sharper.</div>
-          </div>
+          ) : (
+            <div style={ui.hint}>Your design is printed the full width of the paper (2 ft){d.size === '2x6' ? ', repeating down the 6 ft length' : ''} — check “Full sheet” in the preview to see it exactly.</div>
+          )}
           {d.name && d.art && d.nameMode === 'typeset' && (
             <>
               <div style={{ marginTop: 10 }}>
@@ -534,7 +543,7 @@ function WrapPreview({ d }) {
   const [pics, setPics] = useState({ tile: null, sheet: null, close: null })
   const [loadErr, setLoadErr] = useState('')
   const size = sizeOf(d.size) || GIFT_WRAP.sizes[0]
-  const tileIn = scaleInches(d.scale)
+  const tileIn = pics.tileIn || scaleInches(d.scale)
   const key = JSON.stringify([d.size, d.background, d.art, d.name, d.age, d.nameMode, d.font, d.ink, d.scale])
 
   useEffect(() => {
@@ -546,8 +555,9 @@ function WrapPreview({ d }) {
         if (cancelled) return
         const sheetDpi = 560 / size.inches[0]
         const close = document.createElement('canvas'); close.width = close.height = 720
-        const cg = close.getContext('2d'); cg.fillStyle = cg.createPattern(drawTile(d, imgs, Math.round(tileIn * 60)), 'repeat'); cg.fillRect(0, 0, 720, 720)
-        setPics({ tile: drawTile(d, imgs, 640).toDataURL('image/jpeg', 0.9), sheet: drawSheet(d, imgs, sheetDpi).toDataURL('image/jpeg', 0.88), close: close.toDataURL('image/jpeg', 0.9) })
+        const tw = tileInches(d, imgs)[0]
+        const cg = close.getContext('2d'); cg.fillStyle = cg.createPattern(drawTile(d, imgs, Math.round(tw * 60)), 'repeat'); cg.fillRect(0, 0, 720, 720)
+        setPics({ tileIn: tw, tile: drawTile(d, imgs, 900).toDataURL('image/jpeg', 0.9), sheet: drawSheet(d, imgs, sheetDpi).toDataURL('image/jpeg', 0.88), close: close.toDataURL('image/jpeg', 0.9) })
         setLoadErr('')
       } catch (e) { if (!cancelled) setLoadErr(e.message) }
     }, 250)
@@ -594,7 +604,7 @@ function WrapPreview({ d }) {
       {view === 'close' && pics.close && <img src={pics.close} alt="Close-up of the pattern (12 × 12 in)" style={{ ...s.sheet, aspectRatio: '1' }} />}
       {loadErr && <div style={ui.error}>{loadErr}</div>}
       <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
-        {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up — the pattern repeats every <strong>{tileIn} in</strong>.</> : <>Wrapped on a 12 × 8 × 6 in gift box.</>}
+        {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up{d.layout === 'sheet' && d.art ? ' — at real size' : <> — the pattern repeats every <strong>{tileIn} in</strong></>}.</> : <>Wrapped on a 12 × 8 × 6 in gift box.</>}
         {!d.art && !d.name && ' Create your design to see it here.'}
       </div>
     </div>

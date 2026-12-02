@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { GIFT_WRAP } from '../brand'
 import { designLines, sizeOf } from '../lib/giftWrap'
-import { drawSheet, drawTile, loadDesignImages, loadFonts, printFile } from '../lib/wrapRender'
+import { drawSheet, drawTile, loadDesignImages, loadFonts, printFile, tileInches, artDpi } from '../lib/wrapRender'
 import { ui, Button } from './ui'
 
 // Order page card for Custom Gift Wrap: the design exactly as the customer approved it, and the files to print.
@@ -9,6 +9,7 @@ import { ui, Button } from './ui'
 export function WrapPrintSection({ order, flash }) {
   const d = order.wrap_design
   const [preview, setPreview] = useState(null)
+  const [sharp, setSharp] = useState(null) // design art's pixels per inch at print size
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const size = d && sizeOf(d.size)
@@ -20,7 +21,7 @@ export function WrapPrintSection({ order, flash }) {
       try {
         await loadFonts()
         const imgs = await loadDesignImages(d)
-        if (!cancelled) setPreview(drawSheet(d, imgs, 300 / (size?.inches[0] || 24)).toDataURL('image/jpeg', 0.85))
+        if (!cancelled) { setPreview(drawSheet(d, imgs, 300 / (size?.inches[0] || 24)).toDataURL('image/jpeg', 0.85)); setSharp(artDpi(d, imgs)) }
       } catch (e) { if (!cancelled) setErr(e.message) }
     })()
     return () => { cancelled = true }
@@ -42,7 +43,7 @@ export function WrapPrintSection({ order, flash }) {
         save(out.blob, `${base}-${out.dpi}dpi.jpg`)
         flash(out.dpi < GIFT_WRAP.printDpi ? `Saved at ${out.dpi} dpi — this device couldn’t hold ${GIFT_WRAP.printDpi}; use a computer for full quality` : 'Print file downloaded')
       } else {
-        const tile = drawTile(d, imgs, Math.round((GIFT_WRAP.scales.find(([k]) => k === d.scale)?.[2] || 9) * GIFT_WRAP.printDpi))
+        const tile = drawTile(d, imgs, Math.round(tileInches(d, imgs)[0] * GIFT_WRAP.printDpi))
         save(await new Promise(r => tile.toBlob(r, 'image/png')), `${base}-pattern-tile.png`)
         flash('Pattern tile downloaded')
       }
@@ -66,6 +67,11 @@ export function WrapPrintSection({ order, flash }) {
         </div>
       </div>
       {(order.quantity || 1) > 1 && <div style={{ ...ui.hint, marginTop: 8 }}>Print <strong>{order.quantity}</strong> copies of this file.</div>}
+      {sharp != null && (
+        <div style={{ ...ui.hint, marginTop: 8, color: sharp < 100 ? 'var(--warning)' : undefined, fontWeight: sharp < 100 ? 700 : undefined }}>
+          Design sharpness: about <strong>{sharp} dpi</strong> at print size{sharp < 100 ? ' — may look soft up close. Bigger designs come from a higher image size setting (see setup notes).' : sharp < 150 ? ' — good for wrapping paper.' : ' — crisp.'}
+        </div>
+      )}
       <div style={{ ...ui.hint, marginTop: 8 }}>Best downloaded on a computer — the full sheet is a large image. If a phone can’t hold it, a lower-resolution file is saved instead.</div>
       {err && <div style={{ ...ui.error, marginTop: 8 }}>{err}</div>}
       <div style={{ marginTop: 12 }}>

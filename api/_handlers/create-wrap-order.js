@@ -30,13 +30,14 @@ export default async function handler(req, res) {
   const sample = design.path === 'style' && !design.artId ? wrapSettings(settings).samples.find(x => x.key === design.sample && x.print) : null
   if (sample) {
     if (design.art !== sample.print) throw new HttpError(400, 'That design couldn’t be found — please pick it again')
-    Object.assign(design, { nameMode: 'typeset', artName: '', artPrompt: `Her design: ${sample.name}`, photo: '' })
+    Object.assign(design, { nameMode: 'typeset', artName: '', artPrompt: `Her design: ${sample.name}`, photo: '', layout: 'tile' })
   } else if (design.art || design.artId) {
     const { data: art } = design.artId ? await supabase.from('wrap_designs').select('*').eq('id', design.artId).maybeSingle() : { data: null }
     if (!art || art.image_url !== design.art) throw new HttpError(400, 'That design couldn’t be found — please create it again')
     // What the art was actually made with comes from our record, not the browser.
     design.artPrompt = art.prompt || design.artPrompt
     design.artName = art.name || ''
+    design.layout = 'sheet'
     if (art.photo_url) { design.photo = art.photo_url; design.photoStyle = art.photo_style || design.photoStyle }
   }
   const problem = designProblem(design)

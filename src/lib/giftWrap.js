@@ -84,6 +84,9 @@ export function cleanDesign(d = {}) {
     font: oneOf(d.font, GIFT_WRAP.fonts.map(([k]) => k)) || 'bubbly',
     ink: d.ink === 'auto' || !d.ink ? 'auto' : oneOf(d.ink, colors) || 'auto',
     scale: oneOf(d.scale, GIFT_WRAP.scales.map(([k]) => k)) || 'medium',
+    // 'sheet' = design assistant art: one portrait design the full width of the paper; 'tile' = her square print
+    // tile repeated every `scale` inches (see src/lib/wrapRender.js). The server sets it from where the art came from.
+    layout: d.layout === 'tile' ? 'tile' : 'sheet',
   }
 }
 
@@ -110,7 +113,7 @@ export function designLines(d) {
     ['Photo', d.photo ? (d.photoStyle === 'cutout' ? 'Their photo as a real cut-out' : 'Their photo as a cartoon character') : ''],
     ['Background', d.background],
     ['Name or message', d.name && `“${d.name}”${d.age ? ` · ${d.age}` : ''} (${d.art && d.nameMode === 'art' ? 'drawn into the design' : `${font} lettering`})`],
-    ['Pattern size', scale && `${scale[1]} (repeats every ${scale[2]} in)`],
+    ['Layout', d.layout === 'tile' ? scale && `Pattern repeats every ${scale[2]} in (${scale[1].toLowerCase()})` : 'One design the full width of the paper'],
   ].filter(([, v]) => v)
 }
 

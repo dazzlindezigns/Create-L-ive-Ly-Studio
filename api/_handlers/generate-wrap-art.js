@@ -4,13 +4,20 @@ import { GIFT_WRAP } from '../../src/brand.js'
 import { wrapSettings, nameLabel, PHOTO_STYLES } from '../../src/lib/giftWrap.js'
 import { storageUrlsOnly } from '../_lib/validate.js'
 
-// Gift wrap design assistant (public, /gift-wrap): makes ONE square repeat tile of wrapping-paper art in her
-// samples' look — a packed, sticker-style pattern of cut-out characters and themed clipart — from a description,
-// optionally one of her starting designs (style reference), their photo (turned into cut-out cartoon characters
-// or real-photo cut-outs; never framed) and their name drawn into the art. The customer approves the result as is,
-// so a misspelled name is caught in the preview (they make another version or switch to our exact lettering).
+// Gift wrap design assistant (public, /gift-wrap): makes ONE full-bleed portrait (2:3) sheet of wrapping-paper
+// art — printed the full width of the paper (layout 'sheet' in src/lib/wrapRender.js). Three modes:
+//   describe — the customer's own description IS the instructions (up to 4000 characters, used as written; a
+//              "NAME" placeholder is replaced with their name). We only add a few must-follow rules after it.
+//   photo    — their photo (cartoon character or real cut-out) in a themed, polished cartoon tossed pattern.
+//   style    — one of her starting designs recreated with their name swapped in (or names removed).
+// The customer approves the result as is, so a misspelled name is caught in the preview.
 // Saved in order-files/wrap-art/ and listed in wrap_designs; create-wrap-order only accepts art listed there.
-const MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image'
+// Model: GEMINI_IMAGE_MODEL, else the newer image model (sharper, bigger) falling back to the older one;
+// GEMINI_IMAGE_SIZE (1K / 2K / 4K, default 2K) on models that support it. Vercel allows 60 s per call.
+const MODELS = process.env.GEMINI_IMAGE_MODEL ? [process.env.GEMINI_IMAGE_MODEL, 'gemini-2.5-flash-image'] : ['gemini-3-pro-image-preview', 'gemini-2.5-flash-image']
+const IMAGE_SIZE = process.env.GEMINI_IMAGE_SIZE || '2K'
+const MAX_PROMPT = 4000
+const TIME_BUDGET_MS = 55000
 const PER_HOUR = 6        // per visitor
 const PER_DAY = 15        // per visitor
 const DAILY_DEFAULT = 150 // whole site (settings.gift_wrap.dailyCap overrides) — keeps the image bill predictable
@@ -30,7 +37,8 @@ export default async function handler(req, res) {
   // mode: 'style' = recreate one of her starting designs with their name, 'photo' = their photo around a theme,
   // 'describe' = from their own description (see PATHS in src/lib/giftWrap.js).
   const mode = ['style', 'photo', 'describe'].includes(b.mode) ? b.mode : 'describe'
-  const description = String(b.prompt || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600)
+  // Keep their line breaks (their paragraphs and lists matter); drop other control characters.
+  const description = String(b.prompt || '').replace(/\r/g, '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PROMPT)
   const themes = (Array.isArray(b.themes) ? b.themes : []).filter(t => GIFT_WRAP.themes.includes(t)).slice(0, 6)
   const sample = mode === 'style' ? wrap.samples.find(x => x.key === b.sample) || null : null
   const photo = mode === 'photo' ? storageUrlsOnly([b.photo], 'order-files')?.[0] || null : null
@@ -71,35 +79,69 @@ export default async function handler(req, res) {
   if (sample && !hasStyle) throw new HttpError(502, 'That design couldn’t be loaded — please try again')
   const hasPhoto = photo && await attach(photo, 'PHOTO OF THE PERSON to feature:')
   if (photo && !hasPhoto) throw new HttpError(400, 'That photo couldn’t be loaded — please upload it again')
-  const prompt = [
-    'Create ONE square tile of a seamless, repeating personalized gift-wrapping-paper pattern.',
-    !hasStyle && `Look: a joyful, densely packed all-over pattern of cut-out elements — characters and themed clipart placed close together at different sizes and angles, each one a clean cut-out with no frames, borders, circles or boxes around it, on a ${background ? background.toLowerCase() : 'light'} background.`,
-    themes.length && `Theme: ${themes.join(', ').toLowerCase()}.`,
-    description && (mode === 'describe' ? `The customer's design idea — follow it closely: ${description}.` : `Also include: ${description}.`),
-    hasStyle && 'Recreate the attached wrapping paper design as closely as possible — the same characters, outfits, clipart, colors, background and density — as a square repeat tile. The ONLY change is the lettering, as described next.',
-    hasPhoto && (photoStyle === 'cutout'
-      ? 'Feature the person from the photo as REAL PHOTO cut-outs: the background fully removed, their face and features kept exactly as in the photo, shown 3 to 5 times at different sizes among the clipart. No frames or circles.'
-      : 'Feature the person from the photo as a cute, friendly illustrated cartoon character (keep their skin tone, hair style, hair color and features recognizable), shown 3 to 5 times in different playful poses as cut-out characters. No frames or circles.'),
-    label && hasStyle
-      ? `Replace every name or word in it with "${label}" in the same lettering style, spelled EXACTLY "${label}", letter for letter; no other words, letters or numbers.`
-      : label
-      ? `Write the words "${label}" 3 to 5 times across the tile in big, bold, bubbly lettering with a thick white outline and a soft drop shadow, like personalized wrapping paper. Spell it EXACTLY "${label}", letter for letter, and write no other words, letters or numbers.`
-      : hasStyle ? 'Remove every name, word, letter and number from it — no text of any kind.' : 'Absolutely NO words, letters, numbers, names, logos, watermarks or text of any kind.',
-    'Bright, crisp, high-quality illustration suitable for printing. Elements spread across the whole tile; the left/right and top/bottom edges must continue seamlessly so the tile repeats with no visible seams.',
-    'Original artwork only — no trademarked or copyrighted characters (no cartoon or movie characters) or brand logos. Family-friendly.',
-  ].filter(Boolean).join(' ')
-  parts.push({ text: prompt })
+  // The must-follow rules every design gets, whatever the mode.
+  const nameRule = label
+    ? `The name must read exactly "${label}" — spelled letter for letter — in cute, rounded, highly legible lettering, repeated throughout the design. Don't add any other words unless the description asks for them.`
+    : 'Do not include any names. No words, letters or numbers unless the description asks for them.'
+  const rules = [
+    'MUST-FOLLOW RULES (these win over anything above):',
+    '- Output one flat, full-bleed PORTRAIT (2:3) wrapping paper design that fills the entire image edge to edge. No mockups, wrapped presents, rolls, borders, frames, folds, watermarks or shadows around the overall design.',
+    '- The top and bottom edges must continue seamlessly so the design can repeat down a longer roll.',
+    `- ${nameRule}`,
+    '- Original characters only — no trademarked or copyrighted characters, logos or brands. Family-friendly and age-appropriate.',
+    background && `- Background color: ${background.toLowerCase()}.`,
+  ].filter(Boolean).join('\n')
 
-  const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    // GEMINI_IMAGE_SIZE (e.g. 2K) asks newer image models for a bigger tile — sharper prints.
-    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '1:1', ...(process.env.GEMINI_IMAGE_SIZE ? { imageSize: process.env.GEMINI_IMAGE_SIZE } : {}) } } }),
-  })
-  const data = await resp.json().catch(() => ({}))
-  if (!resp.ok) {
-    console.error('Gemini error:', resp.status, JSON.stringify(data).slice(0, 500))
-    throw new HttpError(resp.status === 429 ? 429 : 502, resp.status === 429 ? 'The design assistant is busy — try again in a minute' : 'The design assistant isn’t responding right now — try again shortly')
+  let brief
+  if (mode === 'describe') {
+    const theirs = description.replace(/\bNAME\b/g, label || '(no name)')
+    brief = `Create personalized gift wrapping paper artwork from the customer's description below. Their description decides the style, characters, colors, layout and density — follow it closely and completely.\n\nCUSTOMER'S DESCRIPTION:\n${theirs}`
+  } else if (mode === 'photo') {
+    brief = [
+      'Create a personalized gift wrapping paper design: a seamless, evenly distributed tossed pattern in a polished, glossy digital cartoon style with expressive faces, clean outlines, soft shading and charming details. Small-scale motifs facing different directions, balanced spacing, no large empty areas, no overcrowding and no visible repetition lines.',
+      themes.length && `Theme: ${themes.join(', ').toLowerCase()} — fill it with playful miniature illustrations that fit the theme.`,
+      description && `Also include: ${description}.`,
+      photoStyle === 'cutout'
+        ? 'Feature the person from the attached photo as REAL PHOTO cut-outs: background fully removed, their face and features kept exactly as in the photo, shown several times at different sizes among the illustrations. No frames or circles around them.'
+        : 'Feature the person from the attached photo as stylish illustrated cartoon characters: keep their skin tone, face shape, hair style and hair color recognizable, and show them several times in different poses and theme-appropriate outfits. No frames or circles around them.',
+    ].filter(Boolean).join(' ')
+  } else {
+    brief = `Recreate the attached wrapping paper design as one full-bleed portrait sheet — the same characters, outfits, clipart, colors, background, density and art style, as closely as possible. ${label ? `The only change: every name or word in it becomes "${label}" in the same lettering style.` : 'The only change: remove every name, word, letter and number from it.'}`
+  }
+  parts.push({ text: `${brief}\n\n${rules}` })
+
+  // Newer model first (sharper, supports a bigger image), older one if it isn't available on this key.
+  const started = Date.now()
+  let data = null
+  let lastStatus = 0
+  for (const model of MODELS) {
+    const left = TIME_BUDGET_MS - (Date.now() - started)
+    if (left < 8000) break
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), left)
+    try {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        signal: ctl.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '2:3', ...(model.startsWith('gemini-2') ? {} : { imageSize: IMAGE_SIZE }) } } }),
+      })
+      const json = await resp.json().catch(() => ({}))
+      lastStatus = resp.status
+      if (resp.ok) { data = json; break }
+      console.error('Gemini error:', model, resp.status, JSON.stringify(json).slice(0, 400))
+      if (![400, 403, 404].includes(resp.status)) break // busy / server trouble: don't retry on another model
+    } catch (e) {
+      console.error('Gemini call failed:', model, e.name)
+      lastStatus = e.name === 'AbortError' ? 504 : 502
+      break
+    } finally { clearTimeout(timer) }
+  }
+  if (!data) {
+    throw new HttpError(lastStatus === 429 ? 429 : lastStatus === 504 ? 504 : 502,
+      lastStatus === 429 ? 'The design assistant is busy — try again in a minute'
+        : lastStatus === 504 ? 'That design took too long — please try again'
+        : 'The design assistant isn’t responding right now — try again shortly')
   }
   const out = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data)?.inlineData
   if (!out) throw new HttpError(422, 'The design assistant couldn’t make that one — try describing it a little differently')
@@ -109,7 +151,7 @@ export default async function handler(req, res) {
   const { error: upErr } = await supabase.storage.from('order-files').upload(path, Buffer.from(out.data, 'base64'), { contentType: out.mimeType || 'image/png' })
   if (upErr) throw new HttpError(500, upErr.message)
   const url = supabase.storage.from('order-files').getPublicUrl(path).data.publicUrl
-  const summary = sample ? `Her design: ${sample.name}` : [themes.join(', '), description].filter(Boolean).join(' — ') || 'From their photo'
+  const summary = sample ? `Her design: ${sample.name}` : [themes.join(', '), description.slice(0, 1000)].filter(Boolean).join(' — ') || 'From their photo'
   const { data: row, error } = await supabase.from('wrap_designs')
     .insert({ image_url: url, prompt: summary, ip_hash: ipHash, name: label || null, photo_url: photo, photo_style: photo ? photoStyle : null }).select('id').single()
   if (error) throw new HttpError(500, /name|photo/.test(error.message) ? 'The design assistant is being set up — please try again soon' : error.message)
