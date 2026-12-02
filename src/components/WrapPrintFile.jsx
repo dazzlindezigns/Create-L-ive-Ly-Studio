@@ -1,0 +1,84 @@
+import { useState, useEffect } from 'react'
+import { GIFT_WRAP } from '../brand'
+import { designLines, sizeOf } from '../lib/giftWrap'
+import { drawSheet, drawTile, loadDesignImages, loadFonts, printFile } from '../lib/wrapRender'
+import { ui, Button } from './ui'
+
+// Order page card for Custom Gift Wrap: the design exactly as the customer approved it, and the files to print.
+// Everything is drawn from orders.wrap_design by src/lib/wrapRender.js — the same code their preview used.
+export function WrapPrintSection({ order, flash }) {
+  const d = order.wrap_design
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const size = d && sizeOf(d.size)
+
+  useEffect(() => {
+    if (!d) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        await loadFonts()
+        const imgs = await loadDesignImages(d)
+        if (!cancelled) setPreview(drawSheet(d, imgs, 300 / (size?.inches[0] || 24)).toDataURL('image/jpeg', 0.85))
+      } catch (e) { if (!cancelled) setErr(e.message) }
+    })()
+    return () => { cancelled = true }
+  }, [order.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!d) return null
+  const base = `gift-wrap-${order.id.slice(0, 8)}-${d.size}`
+  const save = (blob, name) => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  }
+  const run = async (what) => {
+    setBusy(what); setErr('')
+    try {
+      await loadFonts()
+      const imgs = await loadDesignImages(d)
+      if (what === 'print') {
+        const out = await printFile(d, imgs)
+        save(out.blob, `${base}-${out.dpi}dpi.jpg`)
+        flash(out.dpi < GIFT_WRAP.printDpi ? `Saved at ${out.dpi} dpi — this device couldn’t hold ${GIFT_WRAP.printDpi}; use a computer for full quality` : 'Print file downloaded')
+      } else {
+        const tile = drawTile(d, imgs, Math.round((GIFT_WRAP.scales.find(([k]) => k === d.scale)?.[2] || 9) * GIFT_WRAP.printDpi))
+        save(await new Promise(r => tile.toBlob(r, 'image/png')), `${base}-pattern-tile.png`)
+        flash('Pattern tile downloaded')
+      }
+    } catch (e) { setErr(e.message) } finally { setBusy('') }
+  }
+
+  return (
+    <section style={ui.card}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <h2 style={ui.h2}>Print file</h2>
+        <span style={ui.muted}>{size?.label} · {order.quantity || 1} roll{(order.quantity || 1) > 1 ? 's' : ''}</span>
+      </div>
+      <p style={{ ...ui.muted, marginTop: -6 }}>Exactly what they approved — no proof needed. Print it as is.</p>
+      {preview ? <img src={preview} alt="Approved design" style={styles.preview} /> : <div style={{ ...styles.preview, aspectRatio: size ? `${size.inches[0]} / ${size.inches[1]}` : '2 / 3' }} />}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+        <Button block loading={busy === 'print'} disabled={!!busy} onClick={() => run('print')}>⬇ Download print file ({size?.label}, {GIFT_WRAP.printDpi} dpi JPG)</Button>
+        <div style={ui.row}>
+          <Button small variant="ghost" loading={busy === 'tile'} disabled={!!busy} onClick={() => run('tile')}>Pattern tile (PNG)</Button>
+          {d.art && <a href={d.art} target="_blank" rel="noreferrer" style={styles.fileLink}>Design art ↗</a>}
+          {d.photo && <a href={d.photo} target="_blank" rel="noreferrer" style={styles.fileLink}>Their photo ↗</a>}
+        </div>
+      </div>
+      {(order.quantity || 1) > 1 && <div style={{ ...ui.hint, marginTop: 8 }}>Print <strong>{order.quantity}</strong> copies of this file.</div>}
+      <div style={{ ...ui.hint, marginTop: 8 }}>Best downloaded on a computer — the full sheet is a large image. If a phone can’t hold it, a lower-resolution file is saved instead.</div>
+      {err && <div style={{ ...ui.error, marginTop: 8 }}>{err}</div>}
+      <div style={{ marginTop: 12 }}>
+        {designLines(d).map(([k, v]) => (
+          <div key={k} style={styles.line}><span style={ui.muted}>{k}</span><span style={{ textAlign: 'right' }}>{v}</span></div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+const styles = {
+  preview: { width: '100%', maxHeight: 420, objectFit: 'contain', borderRadius: 8, background: 'var(--card2)', border: '1px solid var(--border)', display: 'block' },
+  fileLink: { fontSize: 13, fontWeight: 700, alignSelf: 'center' },
+  line: { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 13.5 },
+}

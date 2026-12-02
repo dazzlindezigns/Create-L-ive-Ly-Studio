@@ -4,9 +4,10 @@ import { storageUrlsOnly, cleanAddress } from '../_lib/validate.js'
 import { GIFT_WRAP } from '../../src/brand.js'
 import { cleanDesign, designProblem, designLines, wrapSettings, wrapTotals } from '../../src/lib/giftWrap.js'
 
-// Custom Gift Wrap order from /gift-wrap: priced here from settings, paid by card up front, then made
-// through the custom flow (status confirmed → she sends the digital proof → revisions → printed).
-// She hears about it once it's paid (stripe-webhook.js), like shop orders.
+// Custom Gift Wrap order from /gift-wrap: priced here from settings and paid by card up front. The approved
+// design recipe is saved on the order (orders.wrap_design) — what they approved is exactly what she prints, by
+// downloading the print file from the order page (no proofs). She hears about it once it's paid (stripe-webhook.js).
+// The design art must be one the design assistant made (wrap_designs); the photo must be this site's upload.
 export default async function handler(req, res) {
   requireMethod(req, 'POST')
   const b = req.body || {}
@@ -23,8 +24,13 @@ export default async function handler(req, res) {
   if (!b.agreed) throw new HttpError(400, 'Please tick the box to agree to the proof and final-sale terms')
 
   const design = cleanDesign(b.design)
-  // Only photos uploaded through this site's order-files bucket are accepted.
-  design.photo = design.style === 'photo' ? storageUrlsOnly([design.photo], 'order-files')?.[0] || '' : ''
+  // Only photos uploaded through this site's order-files bucket, and art the design assistant made, are accepted.
+  design.photo = design.photo ? storageUrlsOnly([design.photo], 'order-files')?.[0] || '' : ''
+  if (design.art || design.artId) {
+    const { data: art } = design.artId ? await supabase.from('wrap_designs').select('id, image_url, prompt').eq('id', design.artId).maybeSingle() : { data: null }
+    if (!art || art.image_url !== design.art) throw new HttpError(400, 'That design couldn’t be found — please create it again')
+    design.artPrompt = art.prompt || design.artPrompt
+  }
   const problem = designProblem(design)
   if (problem) throw new HttpError(400, problem)
 
@@ -43,7 +49,8 @@ export default async function handler(req, res) {
     size: totals.size.label,
     finish: GIFT_WRAP.finish,
     description: designLines(design).map(([k, v]) => `${k}: ${v}`).join('\n'),
-    image_urls: design.photo ? [design.photo] : null,
+    image_urls: [design.art, design.photo].filter(Boolean),
+    wrap_design: design, // the exact recipe the print file is drawn from
     need_by: needBy,
     customer_name: customerName.slice(0, 200),
     customer_email: customerEmail,
@@ -56,7 +63,7 @@ export default async function handler(req, res) {
     deposit_type: 'full',
     deposit_amount: totals.total,
     payment_methods: ['card'],
-    turnaround: `Digital proof first (up to ${GIFT_WRAP.revisions} revisions), printed once you approve`,
+    turnaround: 'Printed exactly as you designed and approved it',
     quote_breakdown: {
       lines: [
         { description: rollLabel, qty: design.quantity, unitPrice: totals.size.price },
@@ -66,7 +73,12 @@ export default async function handler(req, res) {
     customer_signature: customerName.slice(0, 200),
     terms_agreed_at: new Date().toISOString(),
   }).select().single()
-  if (error) throw new HttpError(500, error.message)
+  if (error) {
+    // The database update for gift wrap (20261202000000_gift_wrap_designs.sql) hasn't been run yet.
+    if (/wrap_design/.test(error.message)) { console.error('gift wrap needs its migration:', error.message); throw new HttpError(503, 'Gift wrap checkout is being set up — please try again soon') }
+    throw new HttpError(500, error.message)
+  }
+  if (design.artId) await supabase.from('wrap_designs').update({ order_id: order.id }).eq('id', design.artId)
 
   const url = await createCheckoutSession({
     orderId: order.id,

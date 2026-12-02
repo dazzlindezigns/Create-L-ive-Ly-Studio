@@ -75,8 +75,8 @@ export const COLLECTIONS = [
 // Collections customers see (shop filters, homepage, footer). Retired ones stay in COLLECTIONS for admin only.
 export const SHOP_COLLECTIONS = COLLECTIONS.filter(c => !c.retired)
 
-// Custom Gift Wrap (/gift-wrap): personalized wrapping paper ordered and paid online, then made through the
-// custom flow (digital proof + revisions before printing). Copy comes from her gift wrap site.
+// Custom Gift Wrap (/gift-wrap): personalized wrapping paper designed, approved and paid online. What the customer
+// approves is exactly what prints (no proofs): she downloads the print file from the order. Copy from her gift wrap site.
 // Prices, the holiday notice and "taking orders" are edited in Shop → Shop settings (settings.gift_wrap).
 export const GIFT_WRAP = {
   name: 'Custom Gift Wrap',
@@ -86,16 +86,28 @@ export const GIFT_WRAP = {
   headline: 'Make their gift part of the',
   headlineAccent: 'celebration',
   intro: 'Wrapping paper made just for them — their name, their favorite things, their big day. Before the bow comes off, they already know this gift was made with them in mind.',
-  tileImage: '/img/gift-wrap/pink-teal-cutie.webp',
+  cover: '/img/gift-wrap/cover.webp', // her "Custom Wrapping Paper" banner: homepage card + page hero
+  tileImage: '/img/gift-wrap/cover.webp',
   tileText: 'Personalized wrapping paper with their name, their photo or their favorite things — made just for them.',
   finish: 'Satin-finish paper',
   // Sizes customers pick from. `price` is the default until she sets her own in Shop settings.
   sizes: [
-    { key: '2x3', label: '2 ft × 3 ft', note: 'Small boxes & everyday gifts', price: 19.99, ratio: 2 / 3 },
-    { key: '2x6', label: '2 ft × 6 ft', note: 'Big boxes & big surprises', price: 24.99, ratio: 1 / 3 },
+    { key: '2x3', label: '2 ft × 3 ft', note: 'Small boxes & everyday gifts', price: 19.99, inches: [24, 36] },
+    { key: '2x6', label: '2 ft × 6 ft', note: 'Big boxes & big surprises', price: 24.99, inches: [24, 72] },
   ],
-  revisions: 2,
   notice: 'Holiday orders: order by Dec 15 for shipping · local pickup through Dec 23',
+  // Print files: dots per inch of the downloaded sheet, and how big one repeat of the pattern is.
+  printDpi: 150,
+  scales: [['small', 'Small', 6], ['medium', 'Medium', 9], ['large', 'Large', 12]],
+  // Lettering for the name/message (all loaded in index.html).
+  fonts: [
+    ['script', 'Script', '700 {px}px "Dancing Script", cursive'],
+    ['bubbly', 'Bubbly', '600 {px}px "Fredoka", sans-serif'],
+    ['classic', 'Classic', '600 {px}px "Playfair Display", Georgia, serif'],
+    ['bold', 'Bold', '800 {px}px "Montserrat", Arial, sans-serif'],
+  ],
+  // Starting designs (style inspiration for the design assistant). Defaults until she edits them in
+  // Shop → Gift wrap (settings.gift_wrap.samples).
   samples: [
     { key: 'cutie', name: 'Pink & Teal Cutie', kicker: 'Character', image: '/img/gift-wrap/pink-teal-cutie.webp', text: 'Sweet puff-bun girls, hearts and sparkles — add their name to make it theirs.' },
     { key: 'holiday', name: 'Pink Holiday Wish', kicker: 'Holiday • Name + character', image: '/img/gift-wrap/pink-holiday-wish.webp', text: 'Their name in script with candy canes, ornaments and a cozy character.' },

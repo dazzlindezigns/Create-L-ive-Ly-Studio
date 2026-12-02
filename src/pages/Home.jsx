@@ -72,6 +72,17 @@ export default function Home() {
           <span style={s.hint}>Your destination for all things custom</span>
         </div>
         <div className="grid-2">
+          {/* Custom Gift Wrap leads the studios (it took Elevate's spot) — its own page, not a shop collection */}
+          <Link to={GIFT_WRAP.path} style={{ ...s.tile, position: 'relative' }}>
+            <span style={s.newTag}>{GIFT_WRAP.badge}</span>
+            <div style={s.thumb}><img src={GIFT_WRAP.tileImage} alt={`${BRAND.name} ${GIFT_WRAP.name}`} loading="lazy" style={s.thumbImg} /></div>
+            <div style={{ padding: '20px 22px 24px' }}>
+              <div style={s.tileKicker}>{BRAND.name}</div>
+              <div style={s.tileName}>{GIFT_WRAP.name}</div>
+              <p style={s.tileDesc}>{GIFT_WRAP.tileText}</p>
+              <div style={s.go}>Design yours →</div>
+            </div>
+          </Link>
           {SHOP_COLLECTIONS.filter(c => !c.featured).map(c => (
             <Link key={c.key} to={`/shop/products?c=${c.key}`} style={s.tile}>
               <div style={s.thumb}><img src={c.image} alt={`${BRAND.name} ${c.name}`} loading="lazy" style={s.thumbImg} /></div>
@@ -83,17 +94,7 @@ export default function Home() {
               </div>
             </Link>
           ))}
-          {/* Custom Gift Wrap took Elevate's spot — its own page, not a shop collection */}
-          <Link to={GIFT_WRAP.path} style={{ ...s.tile, position: 'relative' }}>
-            <span style={s.newTag}>{GIFT_WRAP.badge}</span>
-            <div style={s.thumb}><img src={GIFT_WRAP.tileImage} alt={`${BRAND.name} ${GIFT_WRAP.name}`} loading="lazy" style={s.thumbImg} /></div>
-            <div style={{ padding: '20px 22px 24px' }}>
-              <div style={s.tileKicker}>{BRAND.name}</div>
-              <div style={s.tileName}>{GIFT_WRAP.name}</div>
-              <p style={s.tileDesc}>{GIFT_WRAP.tileText}</p>
-              <div style={s.go}>Design yours →</div>
-            </div>
-          </Link>
+
         </div>
       </section>
 

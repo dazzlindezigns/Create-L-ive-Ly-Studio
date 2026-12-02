@@ -1,11 +1,32 @@
-// Custom Gift Wrap rules shared by the /gift-wrap page (display) and api/_handlers/create-wrap-order.js
-// (what is charged). The server always re-prices from settings — never from the browser.
+// Custom Gift Wrap rules shared by the /gift-wrap page, her admin and api/_handlers/create-wrap-order.js.
+// A design is a "recipe" (background, design art, photo, name + lettering, pattern size). The customer's preview
+// and her print file are both drawn from it by src/lib/wrapRender.js, so what they approve is exactly what prints.
+// The server always re-prices from settings — never from the browser.
 import { round2 } from './money.js'
 import { GIFT_WRAP } from '../brand.js'
 
 export const MAX_ROLLS = 20
+export const MAX_SAMPLES = 12
 
-// settings.gift_wrap = { open, notice, prices: { '2x3': 19.99, '2x6': 24.99 } } → what customers see.
+const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+const oneOf = (v, list) => (list.includes(v) ? v : '')
+// Starting-design pictures: her uploads (https) or images that ship with the site (/img/...).
+const imageUrl = (v) => (typeof v === 'string' && (/^https?:\/\/\S+$/.test(v) || /^\/img\/[\w./-]+$/.test(v)) && v.length <= 600 ? v : '')
+
+export function cleanSamples(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((x, i) => ({
+      key: text(x?.key, 40).replace(/[^\w-]/g, '') || `design-${i + 1}`,
+      name: text(x?.name, 60),
+      kicker: text(x?.kicker, 60),
+      text: text(x?.text, 240),
+      image: imageUrl(x?.image),
+    }))
+    .filter(x => x.name && x.image)
+    .slice(0, MAX_SAMPLES)
+}
+
+// settings.gift_wrap = { open, notice, prices: { '2x3': 19.99 }, samples: [...] } → what customers see.
 export function wrapSettings(s = {}) {
   const v = s.gift_wrap || {}
   const prices = v.prices || {}
@@ -13,57 +34,56 @@ export function wrapSettings(s = {}) {
     open: v.open !== false,
     notice: v.notice != null ? String(v.notice).trim().slice(0, 200) : GIFT_WRAP.notice,
     sizes: GIFT_WRAP.sizes.map(z => ({ ...z, price: Number(prices[z.key]) > 0 ? round2(prices[z.key]) : z.price })),
+    samples: Array.isArray(v.samples) ? cleanSamples(v.samples) : GIFT_WRAP.samples,
   }
 }
 
-// What gets saved for settings.gift_wrap (admin Shop settings).
+// What gets saved for settings.gift_wrap (admin Shop → Gift wrap).
 export function cleanWrapSettings(v = {}) {
   const w = wrapSettings({ gift_wrap: v })
-  return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])) }
+  const dailyCap = Math.max(0, Math.min(5000, parseInt(v.dailyCap, 10) || 0)) // 0 = the built-in default
+  return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples, ...(dailyCap ? { dailyCap } : {}) }
 }
 
-const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
-const oneOf = (v, list) => (list.includes(v) ? v : '')
+export const scaleInches = (key) => (GIFT_WRAP.scales.find(([k]) => k === key) || GIFT_WRAP.scales[1])[2]
+export const sizeOf = (key) => GIFT_WRAP.sizes.find(z => z.key === key) || null
 
-// What the customer chose, tidied. `photo` is the uploaded image URL (checked again on the server).
+// What the customer chose, tidied. `art` (design assistant result) and `photo` are URLs the server checks again.
 export function cleanDesign(d = {}) {
-  const bgNames = GIFT_WRAP.backgrounds.map(([n]) => n)
+  const colors = GIFT_WRAP.backgrounds.map(([n]) => n)
   return {
     size: oneOf(d.size, GIFT_WRAP.sizes.map(z => z.key)),
     quantity: Math.max(1, Math.min(MAX_ROLLS, parseInt(d.quantity, 10) || 1)),
-    style: d.style === 'photo' ? 'photo' : 'describe',
-    // A starting sample design only applies to described designs (a photo design is built around the photo).
-    sample: d.style === 'photo' ? '' : oneOf(d.sample, GIFT_WRAP.samples.map(x => x.key)),
-    background: oneOf(d.background, bgNames) || text(d.background, 40),
-    theme: oneOf(d.theme, GIFT_WRAP.themes),
-    clipart: text(d.clipart, 200),
+    background: oneOf(d.background, colors) || colors[0],
+    art: typeof d.art === 'string' ? d.art : '',
+    artId: /^[0-9a-f-]{36}$/i.test(d.artId || '') ? d.artId : '',
+    artPrompt: text(d.artPrompt, 300),
+    photo: typeof d.photo === 'string' ? d.photo : '',
     name: text(d.name, 40),
     age: text(d.age, 10),
-    notes: text(d.notes, 600),
-    photo: typeof d.photo === 'string' ? d.photo : '',
+    font: oneOf(d.font, GIFT_WRAP.fonts.map(([k]) => k)) || 'script',
+    ink: d.ink === 'auto' || !d.ink ? 'auto' : oneOf(d.ink, colors) || 'auto',
+    scale: oneOf(d.scale, GIFT_WRAP.scales.map(([k]) => k)) || 'medium',
   }
 }
 
 // What's missing before they can order (null when ready).
 export function designProblem(d) {
   if (!d.size) return 'Pick a paper size'
-  if (d.style === 'photo' && !d.photo) return 'Add your photo, or choose “Describe the look”'
-  if (d.style === 'describe' && !d.sample && !d.theme && !d.clipart && !d.name) return 'Tell us the look — pick a sample or theme, add clipart ideas or a name'
+  if (!d.art && !d.photo && !d.name) return 'Create a design, add a photo or type a name'
   return null
 }
 
 // Readable lines for the order, the emails and her dashboard.
 export function designLines(d) {
-  const sample = GIFT_WRAP.samples.find(x => x.key === d.sample)
+  const font = GIFT_WRAP.fonts.find(([k]) => k === d.font)?.[1]
+  const scale = GIFT_WRAP.scales.find(([k]) => k === d.scale)
   return [
-    ['Design', d.style === 'photo' ? 'From their photo' : 'Designed from their description'],
-    ['Based on', sample?.name],
-    ['Theme', d.theme],
+    ['Design art', d.art ? (d.artPrompt ? `Created from “${d.artPrompt}”` : 'Created with the design assistant') : 'None (solid background)'],
+    ['Photo', d.photo ? 'Their photo' : ''],
     ['Background', d.background],
-    ['Clipart / favorite things', d.clipart],
-    ['Name or message', d.name && `“${d.name}”`],
-    ['Age', d.age],
-    ['Notes', d.notes],
+    ['Name or message', d.name && `“${d.name}”${d.age ? ` · ${d.age}` : ''} (${font} lettering)`],
+    ['Pattern size', scale && `${scale[1]} (repeats every ${scale[2]} in)`],
   ].filter(([, v]) => v)
 }
 

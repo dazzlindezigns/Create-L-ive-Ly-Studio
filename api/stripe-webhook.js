@@ -111,7 +111,7 @@ async function handleCompleted(session) {
             ['Order total', fmt(order.price)],
             ['Remaining', remaining ? fmt(remaining) : 'Paid in full 🎉'],
           ]))}
-          ${order.source === 'wrap' && fullyPaid ? `<p style="margin:12px 0 0;">Next up: we'll design your paper and email you a digital proof to approve before anything is printed.</p>` : ''}
+          ${order.source === 'wrap' && fullyPaid ? `<p style="margin:12px 0 0;">Next up: we'll print your gift wrap exactly as you designed it and let you know when it's ready.</p>` : ''}
           ${button('View your order', `${APP_URL}/quote/${order.id}`)}`,
       }),
     }).catch(e => console.error('receipt email failed', e)),

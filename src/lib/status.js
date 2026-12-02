@@ -30,9 +30,10 @@ export const STATUS_ORDER = Object.keys(STATUS)
 //   shop    — a physical item bought in the shop: paid → in production → ship or pickup → complete
 //   digital — downloads only: complete the moment it's paid (the download link is emailed)
 //   custom  — a request or invoice: quote → paid → proof → make → ship or pickup → complete
+//   wrap    — Custom Gift Wrap: designed + approved by the customer, so no proof: paid → make → ship or pickup → complete
 // A shop order is digital when it has nothing to ship or hand over: every cart line is a download.
 const downloadsOnly = (o) => o.fulfillment === 'digital' || (Array.isArray(o.shop_cart) && o.shop_cart.length > 0 && o.shop_cart.every(l => l.kind === 'digital'))
-export const orderFlow = (o) => o.source === 'shop' ? (downloadsOnly(o) ? 'digital' : 'shop') : 'custom'
+export const orderFlow = (o) => o.source === 'shop' ? (downloadsOnly(o) ? 'digital' : 'shop') : o.source === 'wrap' ? 'wrap' : 'custom'
 
 const handoffStatus = (o) => o.fulfillment === 'shipping' ? 'shipped' : 'ready_for_pickup'
 
@@ -40,7 +41,7 @@ const handoffStatus = (o) => o.fulfillment === 'shipping' ? 'shipped' : 'ready_f
 export function statusesFor(o) {
   const flow = orderFlow(o)
   const list = flow === 'digital' ? ['payment_pending', 'completed', 'cancelled']
-    : flow === 'shop' ? ['payment_pending', 'confirmed', 'in_production', handoffStatus(o), 'completed', 'cancelled']
+    : flow === 'shop' || flow === 'wrap' ? ['payment_pending', 'confirmed', 'in_production', handoffStatus(o), 'completed', 'cancelled']
     : [...(o.source === 'invoice' ? ['invoice_sent'] : ['pending', 'quote_sent']), 'confirmed', 'proof_sent', 'revisions_requested',
        'proof_approved', 'in_production', handoffStatus(o), 'completed', 'declined', 'cancelled']
   return list.includes(o.status) ? list : [o.status, ...list]
@@ -51,7 +52,7 @@ export function stepsFor(o) {
   const flow = orderFlow(o)
   const handoff = o.fulfillment === 'shipping' ? 'Shipped' : 'Ready'
   const steps = flow === 'digital' ? [['Paid', ['payment_pending']], ['Delivered', ['completed']]]
-    : flow === 'shop' ? [['Paid', ['payment_pending']], ['Make', ['confirmed', 'in_production']], [handoff, ['ready_for_pickup', 'shipped']], ['Done', ['completed']]]
+    : flow === 'shop' || flow === 'wrap' ? [['Paid', ['payment_pending']], ['Make', ['confirmed', 'in_production']], [handoff, ['ready_for_pickup', 'shipped']], ['Done', ['completed']]]
     : [['Quote', ['pending', 'quote_sent', 'invoice_sent', 'payment_pending']], ['Proof', ['confirmed', 'proof_sent', 'revisions_requested']],
        ['Make', ['proof_approved', 'in_production']], [handoff, ['ready_for_pickup', 'shipped']], ['Done', ['completed']]]
   const current = steps.findIndex(([, statuses]) => statuses.includes(o.status))
@@ -79,11 +80,11 @@ export function nextStep(o) {
     case 'quote_sent': case 'invoice_sent':
       return { waiting: 'Waiting for the customer to sign and pay.', short: 'Waiting on payment' }
     case 'payment_pending':
-      return { waiting: flow === 'custom' && o.source !== 'wrap' ? 'Waiting for the customer to pay.' : 'They started checkout but haven’t paid. Nothing to do — it moves forward by itself once they pay.', short: 'Not paid yet' }
+      return { waiting: flow === 'custom' ? 'Waiting for the customer to pay.' : 'They started checkout but haven’t paid. Nothing to do — it moves forward by itself once they pay.', short: 'Not paid yet' }
     case 'confirmed':
       if (flow === 'custom') return { label: '🖼 Send the proof', action: 'proof', short: 'Send proof', hint: 'Upload the design below and email it for approval.',
         alt: { label: 'No proof needed — start making', status: 'in_production', email: 'in_production' } }
-      return { label: '✂️ Start making it', action: 'status', status: 'in_production', email: 'in_production', short: 'Start making', hint: 'Lets them know it’s being made.' }
+      return { label: '✂️ Start making it', action: 'status', status: 'in_production', email: 'in_production', short: 'Start making', hint: flow === 'wrap' ? 'Download the print file below (it’s exactly what they approved), then tap this.' : 'Lets them know it’s being made.' }
     case 'proof_sent':
       return { waiting: 'Waiting for the customer to approve the proof.', short: 'Waiting on approval',
         alt: { label: 'They approved by text — mark approved', status: 'proof_approved' } }

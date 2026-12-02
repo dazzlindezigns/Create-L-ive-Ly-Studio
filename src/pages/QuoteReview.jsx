@@ -8,9 +8,10 @@ import OrderDocument from '../components/OrderDocument'
 
 // Customer-facing progress steps.
 const STEPS = [
-  { label: 'Quote', done: o => Boolean(o.terms_agreed_at) },
+  { label: o => (o.source === 'wrap' ? 'Designed' : 'Quote'), done: o => Boolean(o.terms_agreed_at) },
   { label: 'Paid', done: o => Number(o.amount_paid) > 0 },
-  { label: 'Proof approved', done: o => o.proof_status === 'approved' || ['in_production', 'ready_for_pickup', 'shipped', 'completed'].includes(o.status) },
+  // Gift wrap and shop orders are made exactly as ordered — there's no proof step.
+  { label: 'Proof approved', skip: o => ['wrap', 'shop'].includes(o.source), done: o => o.proof_status === 'approved' || ['in_production', 'ready_for_pickup', 'shipped', 'completed'].includes(o.status) },
   { label: 'In production', done: o => ['in_production', 'ready_for_pickup', 'shipped', 'completed'].includes(o.status) },
   { label: 'Ready', done: o => ['ready_for_pickup', 'shipped', 'completed'].includes(o.status) },
 ]
@@ -228,12 +229,13 @@ function Progress({ order }) {
   if (['cancelled', 'declined'].includes(order.status) || order.price == null || order.fulfillment === 'digital') return null
   return (
     <div style={styles.progress}>
-      {STEPS.map((s, i) => {
+      {STEPS.filter(s => !s.skip?.(order)).map((s, i) => {
         const done = s.done(order)
+        const label = typeof s.label === 'function' ? s.label(order) : s.label
         return (
-          <div key={s.label} style={styles.step}>
+          <div key={label} style={styles.step}>
             <div style={{ ...styles.dot, background: done ? 'var(--primary)' : 'var(--border)' }}>{done ? '✓' : i + 1}</div>
-            <div style={{ fontSize: 10, fontWeight: 700, color: done ? 'var(--dark)' : 'var(--muted)', textAlign: 'center' }}>{s.label}</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: done ? 'var(--dark)' : 'var(--muted)', textAlign: 'center' }}>{label}</div>
           </div>
         )
       })}

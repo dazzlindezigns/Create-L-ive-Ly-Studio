@@ -128,6 +128,7 @@ export default function AdminProducts() {
 
         {/* Everything besides products opens from these pills, so the page stays just products. */}
         <div style={styles.pills}>
+          <button onClick={() => setPanel('wrap')} style={styles.pill}>🎁 Gift wrap</button>
           <button onClick={() => setPanel('settings')} style={styles.pill}>⚙️ Shop settings</button>
           <button onClick={() => setPanel('codes')} style={styles.pill}>🏷 Discount codes{codes?.filter(c => c.active).length ? ` · ${codes.filter(c => c.active).length}` : ''}</button>
           <button onClick={() => setPanel('stack')} style={styles.pill}>📚 Stack & Save</button>
@@ -199,8 +200,12 @@ export default function AdminProducts() {
             template={SHOP_CLOSED_TEMPLATE} />
           <SettingField label="In-person payment instructions (shown on quotes)" value={settings.in_person_payment_note || ''} onSave={v => saveSetting('in_person_payment_note', v)} />
           <LicenseSettings license={licenseFromSettings(settings)} onSave={v => saveSetting('business_license', v)} />
-          <WrapSettings wrap={wrapSettings(settings)} onSave={v => saveSetting('gift_wrap', v)} />
           <p style={ui.hint}>Open/close the shop from the Orders dashboard.</p>
+        </Modal>
+      )}
+      {panel === 'wrap' && (
+        <Modal title={GIFT_WRAP.name} onClose={() => setPanel(null)}>
+          <GiftWrapManager raw={settings.gift_wrap} onSave={v => saveSetting('gift_wrap', v, 'Gift wrap saved')} flash={flash} />
         </Modal>
       )}
       {panel === 'codes' && (
@@ -524,22 +529,41 @@ function StackTiers({ value, onSave }) {
   )
 }
 
-// Custom Gift Wrap (/gift-wrap): taking orders on/off, price per size, and the notice bar at the top of the page.
-function WrapSettings({ wrap, onSave }) {
-  const toForm = (w) => ({ open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])) })
-  const [v, setV] = useState(() => toForm(wrap))
-  const saved = JSON.stringify(toForm(wrap))
+// Custom Gift Wrap (/gift-wrap) panel: taking orders, prices, the notice bar, the design assistant's daily limit,
+// and her starting designs (style inspiration customers pick from; shown on the page). Saved to settings.gift_wrap.
+function GiftWrapManager({ raw, onSave, flash }) {
+  const toForm = () => {
+    const w = wrapSettings({ gift_wrap: raw })
+    return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples.map(x => ({ ...x })), dailyCap: raw?.dailyCap || '' }
+  }
+  const [v, setV] = useState(toForm)
+  const [uploading, setUploading] = useState(-1)
+  const saved = JSON.stringify(toForm())
   useEffect(() => setV(JSON.parse(saved)), [saved])
   const changed = JSON.stringify(v) !== saved
+  const setSample = (i, patch) => setV(x => ({ ...x, samples: x.samples.map((y, j) => j === i ? { ...y, ...patch } : y) }))
+  const move = (i, dir) => setV(x => { const l = [...x.samples]; const [y] = l.splice(i, 1); l.splice(i + dir, 0, y); return { ...x, samples: l } })
+  const upload = async (i, e) => {
+    const file = e.target.files[0]; e.target.value = ''
+    if (!file) return
+    setUploading(i)
+    try { setSample(i, { image: await uploadFile(file, 'product-images', { auth: true }) }) }
+    catch (err) { flash(err.message, 'error') } finally { setUploading(-1) }
+  }
+  const save = () => {
+    const missing = v.samples.find(x => !x.name.trim() || !x.image)
+    if (missing) return flash('Each starting design needs a picture and a name (or remove it)', 'error')
+    onSave({ ...v, prices: Object.fromEntries(Object.entries(v.prices).map(([k, p]) => [k, Number(p) || 0])), dailyCap: Number(v.dailyCap) || 0,
+      samples: v.samples.map((x, i) => ({ ...x, key: x.key || `design-${Date.now().toString(36)}-${i}` })) })
+  }
   return (
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, marginBottom: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <div style={ui.label}>{GIFT_WRAP.name}</div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <label style={{ ...styles.check, fontSize: 14 }}>
+          <input type="checkbox" checked={v.open} onChange={e => setV(x => ({ ...x, open: e.target.checked }))} /> Taking gift wrap orders
+        </label>
         <a href={GIFT_WRAP.path} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 700 }}>View page ↗</a>
       </div>
-      <label style={{ ...styles.check, fontSize: 13 }}>
-        <input type="checkbox" checked={v.open} onChange={e => setV(x => ({ ...x, open: e.target.checked }))} /> Taking gift wrap orders
-      </label>
       <div style={ui.row}>
         {GIFT_WRAP.sizes.map(z => (
           <Field key={z.key} label={`${z.label} price ($)`} style={{ flex: 1, minWidth: 130 }}>
@@ -547,11 +571,37 @@ function WrapSettings({ wrap, onSave }) {
           </Field>
         ))}
       </div>
-      <Field label="Notice bar at the top of the page (leave blank to hide)" style={{ marginTop: 10 }}>
+      <Field label="Notice bar at the top of the page (leave blank to hide)">
         <Input value={v.notice} maxLength={200} onChange={e => setV(x => ({ ...x, notice: e.target.value }))} placeholder="e.g. Holiday orders: order by Dec 15 for shipping" />
       </Field>
-      <div style={ui.hint}>Shipping uses your flat shipping fee above (free over your free-shipping amount). Orders arrive paid and go straight to “Send the proof”.</div>
-      {changed && <Button small style={{ marginTop: 8 }} onClick={() => onSave({ ...v, prices: Object.fromEntries(Object.entries(v.prices).map(([k, p]) => [k, Number(p) || 0])) })}>Save gift wrap</Button>}
+      <Field label="Design assistant: most designs per day, whole site" hint="Each design costs a few cents. Each visitor can also make up to 6 an hour / 15 a day. Leave blank for 150.">
+        <Input type="number" min={0} max={5000} value={v.dailyCap} onChange={e => setV(x => ({ ...x, dailyCap: e.target.value }))} placeholder="150" style={{ maxWidth: 160 }} />
+      </Field>
+
+      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+        <div style={ui.label}>Starting designs</div>
+        <p style={{ ...ui.hint, marginTop: 0 }}>Shown on the gift wrap page under “Start with a style you love”. When a customer picks one, the design assistant makes a fresh pattern in that style — the picture itself isn't printed, so names in it don't matter.</p>
+        {v.samples.map((x, i) => (
+          <div key={x.key || i} style={styles.wrapSample}>
+            <label style={{ ...styles.wrapThumb, backgroundImage: x.image ? `url("${x.image}")` : 'none', opacity: uploading === i ? 0.5 : 1 }} title="Tap to change the picture">
+              <input type="file" accept="image/*" onChange={e => upload(i, e)} style={{ display: 'none' }} />
+              {!x.image && (uploading === i ? '…' : '+ Photo')}
+            </label>
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <Input value={x.name} maxLength={60} placeholder="Name (e.g. Pink Holiday Wish)" onChange={e => setSample(i, { name: e.target.value })} style={{ padding: '8px 10px', fontSize: 14, fontWeight: 700 }} />
+              <Input value={x.kicker} maxLength={60} placeholder="Small label (e.g. Holiday • Name + character)" onChange={e => setSample(i, { kicker: e.target.value })} style={{ padding: '8px 10px', fontSize: 13 }} />
+              <TextArea rows={2} value={x.text} maxLength={240} placeholder="A line about it" onChange={e => setSample(i, { text: e.target.value })} style={{ padding: '8px 10px', fontSize: 13 }} />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <button type="button" onClick={() => move(i, -1)} disabled={i === 0} style={{ ...styles.fileBtn, opacity: i === 0 ? 0.3 : 1 }} aria-label="Move up">▲</button>
+              <button type="button" onClick={() => move(i, 1)} disabled={i === v.samples.length - 1} style={{ ...styles.fileBtn, opacity: i === v.samples.length - 1 ? 0.3 : 1 }} aria-label="Move down">▼</button>
+              <button type="button" onClick={() => setV(y => ({ ...y, samples: y.samples.filter((_, j) => j !== i) }))} style={styles.fileBtn} aria-label={`Remove ${x.name || 'design'}`}>✕</button>
+            </div>
+          </div>
+        ))}
+        {v.samples.length < 12 && <button type="button" onClick={() => setV(x => ({ ...x, samples: [...x.samples, { key: '', name: '', kicker: '', text: '', image: '' }] }))} style={styles.optAdd}>+ Add a starting design</button>}
+      </div>
+      {changed && <Button block onClick={save}>Save gift wrap</Button>}
     </div>
   )
 }
@@ -1105,6 +1155,8 @@ const styles = {
   multiBox: { marginTop: 8, padding: '10px 12px', borderRadius: 12, background: '#fff', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 },
   choiceImg: { width: 38, height: 38, borderRadius: 10, border: '1.5px dashed var(--border)', background: 'var(--card2) center / cover no-repeat', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, cursor: 'pointer' },
   choiceImgX: { position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: '50%', border: 'none', background: 'var(--dark)', color: '#fff', fontSize: 12, lineHeight: '18px', padding: 0, cursor: 'pointer' },
+  wrapSample: { display: 'flex', gap: 10, alignItems: 'flex-start', padding: 10, marginBottom: 8, borderRadius: 12, border: '1px solid var(--border)', background: '#fff' },
+  wrapThumb: { width: 76, height: 76, flexShrink: 0, borderRadius: 10, border: '1.5px dashed var(--border)', background: 'var(--card2) center / cover no-repeat', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: 'var(--secondary)', cursor: 'pointer' },
   fileRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', marginBottom: 6, borderRadius: 12, border: '1px solid var(--border)', background: '#fff' },
   fileType: { flexShrink: 0, minWidth: 38, textAlign: 'center', padding: '4px 6px', borderRadius: 8, background: 'var(--card2)', color: 'var(--secondary)', fontSize: 10.5, fontWeight: 800 },
   fileBtn: { flexShrink: 0, width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: '#fff', cursor: 'pointer', fontSize: 12, color: 'var(--mid)' },

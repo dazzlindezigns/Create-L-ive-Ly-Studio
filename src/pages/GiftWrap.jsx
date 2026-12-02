@@ -1,21 +1,24 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { api, uploadFile } from '../lib/api'
 import { fmt } from '../lib/money'
 import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
-import { wrapSettings, wrapTotals, cleanDesign, designProblem, MAX_ROLLS } from '../lib/giftWrap'
+import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, MAX_ROLLS } from '../lib/giftWrap'
+import { drawTile, drawSheet, loadDesignImages, loadFonts, bgHex } from '../lib/wrapRender'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading } from '../components/ui'
 
 const MAX_PHOTO_MB = 20
-const SMALL_PHOTO_PX = 1000 // shorter side below this may print soft on a 2 ft sheet
+const SMALL_PHOTO_PX = 1000 // shorter side below this may print soft
+const MAX_VERSIONS = 6      // design assistant results kept to pick from
 
-// /gift-wrap — Custom Gift Wrap: the story (from her gift wrap site), her sample designs, and a builder where
-// customers pick a size, upload a photo or describe the look, see a live preview, and pay. The order then
-// runs through the custom flow: she sends a digital proof (with revisions) before anything is printed.
+// /gift-wrap — Custom Gift Wrap: the story (from her gift wrap site), her starting designs, and the designer:
+// size → design assistant art → optional photo → name + lettering → delivery → pay. The preview is drawn by
+// src/lib/wrapRender.js from the same recipe as her print file, so what they approve is exactly what prints.
 export default function GiftWrap() {
   const [settings, setSettings] = useState(null)
-  const [d, setD] = useState({ size: '', quantity: 1, style: 'describe', sample: '', background: GIFT_WRAP.backgrounds[0][0], theme: '', clipart: '', name: '', age: '', notes: '', photo: '' })
+  const [d, setD] = useState({ size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', photo: '', name: '', age: '', font: 'script', ink: 'auto', scale: 'medium' })
+  const [inspiration, setInspiration] = useState('')
   const builderRef = useRef(null)
 
   useEffect(() => {
@@ -25,56 +28,52 @@ export default function GiftWrap() {
   if (!settings) return <Loading />
   const wrap = wrapSettings(settings)
   const set = (patch) => setD(prev => ({ ...prev, ...patch }))
-  const startWith = (patch) => { set(patch); builderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  const toBuilder = () => builderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   return (
     <div style={{ background: 'var(--bg)', minHeight: '100vh' }}>
       <SiteHeader />
-      {wrap.notice && <div style={s.notice}>{wrap.notice} · Digital proof + {GIFT_WRAP.revisions} revisions with every roll</div>}
+      {wrap.notice && <div style={s.notice}>{wrap.notice}</div>}
 
       {/* Hero */}
-      <section className="container" style={{ paddingTop: 36 }}>
-        <div className="hero-grid" style={{ alignItems: 'center' }}>
-          <div>
-            <span style={s.newPill}>{GIFT_WRAP.badge}</span>
-            <div style={{ ...ui.eyebrow, marginTop: 12 }}>{GIFT_WRAP.kicker}</div>
-            <h1 style={s.h1}>{GIFT_WRAP.headline} <span style={s.accent}>{GIFT_WRAP.headlineAccent}</span></h1>
-            <p style={s.lead}>{GIFT_WRAP.intro}</p>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
-              <button type="button" onClick={() => startWith({})} style={s.btn}>Design yours →</button>
-              <a href="#designs" style={s.btnGhost}>See designs</a>
-            </div>
-            <div style={s.priceRow}>{wrap.sizes.map(z => <span key={z.key}><strong>{z.label}</strong> · {fmt(z.price)}</span>)}</div>
+      <section className="container" style={{ paddingTop: 28 }}>
+        <img src={GIFT_WRAP.cover} alt={`${BRAND.name} custom wrapping paper — personalized designs for every occasion`} style={s.cover} fetchpriority="high" />
+        <div style={{ textAlign: 'center', maxWidth: 720, margin: '26px auto 0' }}>
+          <span style={s.newPill}>{GIFT_WRAP.badge}</span>
+          <div style={{ ...ui.eyebrow, marginTop: 12 }}>{GIFT_WRAP.kicker}</div>
+          <h1 style={s.h1}>{GIFT_WRAP.headline} <span style={s.accent}>{GIFT_WRAP.headlineAccent}</span></h1>
+          <p style={{ ...s.lead, margin: '14px auto 0' }}>{GIFT_WRAP.intro}</p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18, justifyContent: 'center' }}>
+            <button type="button" onClick={toBuilder} style={s.btn}>Design yours →</button>
+            <a href="#designs" style={s.btnGhost}>See designs</a>
           </div>
-          <div style={s.heroArt}>
-            {GIFT_WRAP.samples.slice(0, 3).map((x, i) => (
-              <img key={x.key} src={x.image} alt={`${x.name} gift wrap`} style={{ ...s.heroImg, ...s.heroTilt[i] }} />
-            ))}
-          </div>
+          <div style={{ ...s.priceRow, justifyContent: 'center' }}>{wrap.sizes.map(z => <span key={z.key}><strong>{z.label}</strong> · {fmt(z.price)}</span>)}</div>
         </div>
       </section>
 
-      {/* Sample designs */}
-      <section id="designs" className="container" style={{ paddingTop: 56, scrollMarginTop: 80 }}>
-        <div style={{ textAlign: 'center', marginBottom: 18 }}>
-          <div style={ui.eyebrow}>A few favorites</div>
-          <h2 style={s.h2}>Personalized designs</h2>
-          <p style={ui.muted}>Every sample can be made with any name, age or message you choose.</p>
-        </div>
-        <div style={s.samples}>
-          {GIFT_WRAP.samples.map(x => (
-            <article key={x.key} style={s.sample}>
-              <img src={x.image} alt={`${x.name} gift wrap`} loading="lazy" style={s.sampleImg} />
-              <div style={{ padding: '14px 16px 18px' }}>
-                <div style={ui.eyebrow}>{x.kicker}</div>
-                <div style={s.sampleName}>{x.name}</div>
-                <p style={{ ...ui.muted, margin: '6px 0 12px', lineHeight: 1.5 }}>{x.text}</p>
-                <button type="button" onClick={() => startWith({ style: 'describe', sample: x.key })} style={s.linkBtn}>Start with this design →</button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+      {/* Starting designs (editable in Shop → Gift wrap) */}
+      {wrap.samples.length > 0 && (
+        <section id="designs" className="container" style={{ paddingTop: 56, scrollMarginTop: 80 }}>
+          <div style={{ textAlign: 'center', marginBottom: 18 }}>
+            <div style={ui.eyebrow}>A few favorites</div>
+            <h2 style={s.h2}>Start with a style you love</h2>
+            <p style={ui.muted}>Pick one and our design assistant makes a fresh pattern in that style — then add their name, age or photo.</p>
+          </div>
+          <div style={s.samples}>
+            {wrap.samples.map(x => (
+              <article key={x.key} style={s.sample}>
+                <img src={x.image} alt={`${x.name} gift wrap`} loading="lazy" style={s.sampleImg} />
+                <div style={{ padding: '14px 16px 18px' }}>
+                  {x.kicker && <div style={ui.eyebrow}>{x.kicker}</div>}
+                  <div style={s.sampleName}>{x.name}</div>
+                  {x.text && <p style={{ ...ui.muted, margin: '6px 0 12px', lineHeight: 1.5 }}>{x.text}</p>}
+                  <button type="button" onClick={() => { setInspiration(x.key); toBuilder() }} style={s.linkBtn}>Start with this style →</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* How it works */}
       <section className="container" style={{ paddingTop: 56 }}>
@@ -85,9 +84,9 @@ export default function GiftWrap() {
           </div>
           <div className="grid-3" style={s.steps}>
             {[
-              ['Choose a look', 'Upload a photo, start from one of our designs, or tell us the vibe — characters, florals, holiday, gingham, confetti and more.'],
-              ['Make it theirs', `Add their name, age or message plus favorite things. You'll approve a digital proof (up to ${GIFT_WRAP.revisions} revisions) before we print.`],
-              ['Pick a size', `${GIFT_WRAP.finish} sized for small boxes to big surprises: ${wrap.sizes.map(z => `${z.label} — ${fmt(z.price)}`).join(', ')}.`],
+              ['Create the design', 'Describe it or pick a style, and our design assistant draws it. Add their photo if you like.'],
+              ['Make it theirs', 'Add their name, age or message and choose the lettering. The preview shows exactly what will print.'],
+              ['Pick a size & order', `${GIFT_WRAP.finish}: ${wrap.sizes.map(z => `${z.label} — ${fmt(z.price)}`).join(', ')}. We print it just as you approved.`],
             ].map(([t, x], i) => (
               <div key={t} style={s.step}>
                 <div style={s.stepNum}>{i + 1}</div>
@@ -99,14 +98,14 @@ export default function GiftWrap() {
         </div>
       </section>
 
-      {/* Builder */}
+      {/* Designer */}
       <section ref={builderRef} id="design" className="container" style={{ paddingTop: 56, scrollMarginTop: 80 }}>
         <div style={{ textAlign: 'center', marginBottom: 18 }}>
           <div style={ui.eyebrow}>Made just for them</div>
           <h2 style={s.h2}>Design your gift wrap</h2>
-          <p style={ui.muted}>See a preview as you go. Your real design is made by hand from your details — you'll approve it before we print.</p>
+          <p style={ui.muted}>What you see in the preview is exactly what we print — so take your time and check every detail.</p>
         </div>
-        {wrap.open ? <Builder d={d} set={set} wrap={wrap} settings={settings} /> : (
+        {wrap.open ? <Builder d={d} set={set} wrap={wrap} settings={settings} inspiration={inspiration} setInspiration={setInspiration} /> : (
           <div style={{ ...ui.card, textAlign: 'center', padding: 32 }}>
             <div style={s.h3}>Gift wrap orders are paused right now</div>
             <p style={ui.muted}>Check back soon — or <Link to="/custom">send a custom request</Link> and we'll reach out.</p>
@@ -135,8 +134,8 @@ export default function GiftWrap() {
         <div style={s.cta}>
           <div style={ui.eyebrow}>Made just for them</div>
           <h2 style={{ ...s.h2, marginTop: 8 }}>Ready to wrap something unforgettable?</h2>
-          <p style={ui.muted}>Choose a look, add their name, and we'll create gift wrap they'll remember.</p>
-          <button type="button" onClick={() => startWith({})} style={{ ...s.btn, marginTop: 14 }}>Design yours →</button>
+          <p style={ui.muted}>Create the design, add their name, and we'll print gift wrap they'll remember.</p>
+          <button type="button" onClick={toBuilder} style={{ ...s.btn, marginTop: 14 }}>Design yours →</button>
         </div>
       </section>
       <SiteFooter />
@@ -144,19 +143,32 @@ export default function GiftWrap() {
   )
 }
 
-// Size → look (photo or description) → delivery + contact → pay. The preview follows every change.
-function Builder({ d, set, wrap, settings }) {
+function Builder({ d, set, wrap, settings, inspiration, setInspiration }) {
   const [f, setF] = useState({ name: '', email: '', phone: '', fulfillment: 'pickup', street: '', street2: '', city: '', state: '', zip: '', needBy: '' })
   const [photo, setPhoto] = useState(null) // { preview, status: 'uploading'|'done'|'error', small, name }
+  const [prompt, setPrompt] = useState('')
+  const [versions, setVersions] = useState([]) // design assistant results: [{ id, url, prompt }]
+  const [making, setMaking] = useState(false)
   const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const setField = (k) => (e) => setF(p => ({ ...p, [k]: e.target.value }))
 
   const design = cleanDesign(d)
-  const problem = designProblem(design) || (d.style === 'photo' && photo?.status === 'uploading' ? 'Your photo is still uploading…' : null)
-  const totals = wrapTotals({ ...design, size: design.size || '' }, settings, { shipping: f.fulfillment === 'shipping' })
+  const problem = designProblem(design) || (photo?.status === 'uploading' ? 'Your photo is still uploading…' : null)
+  const totals = wrapTotals(design, settings, { shipping: f.fulfillment === 'shipping' })
   const fee = Number(settings.shop_shipping_fee) || 0
+  const sample = wrap.samples.find(x => x.key === inspiration)
+
+  const create = async () => {
+    if (!prompt.trim() && !sample) return setError('Describe the design you want, or pick a starting style')
+    setMaking(true); setError('')
+    try {
+      const r = await api('generate-wrap-art', { body: { prompt, sample: inspiration || null, background: d.background } })
+      setVersions(v => [r, ...v].slice(0, MAX_VERSIONS))
+      set({ art: r.url, artId: r.id, artPrompt: r.prompt })
+    } catch (err) { setError(err.message) } finally { setMaking(false) }
+  }
 
   const onPhoto = async (e) => {
     const file = e.target.files[0]
@@ -180,6 +192,7 @@ function Builder({ d, set, wrap, settings }) {
       setError(err.message)
     }
   }
+  const removePhoto = () => { setPhoto(null); set({ photo: '' }) }
 
   const checkout = async (e) => {
     e.preventDefault()
@@ -188,7 +201,7 @@ function Builder({ d, set, wrap, settings }) {
     try {
       const { url } = await api('create-wrap-order', {
         body: {
-          design: { ...d, photo: d.style === 'photo' ? d.photo : '' },
+          design: d,
           customerName: f.name, customerEmail: f.email, customerPhone: f.phone,
           fulfillment: f.fulfillment, needBy: f.needBy || null, agreed,
           shippingAddress: { street: f.street, street2: f.street2, city: f.city, state: f.state, zip: f.zip },
@@ -201,10 +214,10 @@ function Builder({ d, set, wrap, settings }) {
   return (
     <div className="wrap-cols">
       <div style={s.previewCol}>
-        <WrapPreview d={design} photoSrc={d.style === 'photo' ? photo?.preview : null} sizes={wrap.sizes} />
+        <WrapPreview d={design} photoSrc={photo?.preview} />
       </div>
 
-      <form onSubmit={checkout} style={{ ...ui.card, display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
+      <form onSubmit={checkout} style={{ ...ui.card, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
         <Step n={1} title="Pick a size">
           <div style={s.choiceGrid}>
             {wrap.sizes.map(z => (
@@ -220,60 +233,29 @@ function Builder({ d, set, wrap, settings }) {
           </Field>
         </Step>
 
-        <Step n={2} title="Choose the look">
-          <div style={s.choiceGrid}>
-            {[['photo', '📷 Use my photo', 'Their face or a favorite picture, repeated across the paper'], ['describe', '🎨 Describe the look', 'Pick a design or theme, colors, clipart and a name']].map(([k, label, sub]) => (
-              <button key={k} type="button" onClick={() => set({ style: k })} aria-pressed={d.style === k} style={{ ...s.choice, ...(d.style === k ? s.choiceOn : {}) }}>
-                <span style={{ fontWeight: 800 }}>{label}</span>
-                <span style={ui.hint}>{sub}</span>
-              </button>
-            ))}
-          </div>
-
-          {d.style === 'photo' ? (
-            <div style={{ marginTop: 12 }}>
-              <label style={{ ...s.drop, ...(photo ? { padding: 10 } : {}) }}>
-                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} style={{ display: 'none' }} />
-                {photo ? (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
-                    <img src={photo.preview} alt="" style={{ width: 56, height: 56, borderRadius: 10, objectFit: 'cover' }} />
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{photo.name}</strong>
-                      <span style={ui.hint}>{photo.status === 'uploading' ? 'Uploading…' : photo.status === 'error' ? 'Upload failed — tap to try again' : 'Uploaded ✓ · tap to change'}</span>
-                    </span>
-                  </span>
-                ) : <span><strong>+ Upload a photo</strong><br /><span style={ui.hint}>JPG, PNG or WEBP · a clear, well-lit photo works best</span></span>}
-              </label>
-              {photo?.small && <div style={s.warn}>This photo is on the small side and may print a little soft. A larger original works best — or keep it and we'll let you know on your proof.</div>}
-            </div>
-          ) : (
-            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div>
-                <div style={ui.label}>Start from one of our designs <span style={ui.muted}>(optional)</span></div>
-                <div style={s.sampleRow}>
-                  {GIFT_WRAP.samples.map(x => (
-                    <button key={x.key} type="button" onClick={() => set({ sample: d.sample === x.key ? '' : x.key })} aria-pressed={d.sample === x.key} title={x.name}
-                      style={{ ...s.sampleChip, ...(d.sample === x.key ? s.choiceOn : {}) }}>
-                      <img src={x.image} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} />
-                      <span style={{ fontSize: 11.5, fontWeight: 700, lineHeight: 1.2 }}>{x.name}</span>
-                    </button>
-                  ))}
-                </div>
+        <Step n={2} title="Create the design">
+          {wrap.samples.length > 0 && (
+            <div>
+              <div style={ui.label}>Start from a style <span style={ui.muted}>(optional)</span></div>
+              <div style={s.sampleRow}>
+                {wrap.samples.map(x => (
+                  <button key={x.key} type="button" onClick={() => setInspiration(inspiration === x.key ? '' : x.key)} aria-pressed={inspiration === x.key} title={x.name}
+                    style={{ ...s.sampleChip, ...(inspiration === x.key ? s.choiceOn : {}) }}>
+                    <img src={x.image} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} />
+                    <span style={{ fontSize: 11.5, fontWeight: 700, lineHeight: 1.2 }}>{x.name}</span>
+                  </button>
+                ))}
               </div>
-              <div>
-                <div style={ui.label}>Theme</div>
-                <div style={s.pills}>
-                  {GIFT_WRAP.themes.map(t => (
-                    <button key={t} type="button" onClick={() => set({ theme: d.theme === t ? '' : t })} aria-pressed={d.theme === t} style={{ ...s.pill, ...(d.theme === t ? s.pillOn : {}) }}>{t}</button>
-                  ))}
-                </div>
-              </div>
-              <Field label="Clipart & favorite things" hint="e.g. unicorns, basketballs, dinosaurs, her favorite cartoon style, their team colors">
-                <Input value={d.clipart} maxLength={200} onChange={e => set({ clipart: e.target.value })} placeholder="What should be on the paper?" />
-              </Field>
             </div>
           )}
-
+          <Field label="Describe it" style={{ marginTop: 12 }} hint="What should be on the paper? Favorite things, characters' look, colors, theme. Names are added below, not here.">
+            <TextArea rows={2} maxLength={300} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="e.g. little girls with puff buns in pink and teal, hearts and sparkles" />
+          </Field>
+          <div style={{ ...s.pills, marginTop: 8 }}>
+            {GIFT_WRAP.themes.map(t => (
+              <button key={t} type="button" onClick={() => setPrompt(p => (p.toLowerCase().includes(t.toLowerCase()) ? p : `${p}${p.trim() ? ', ' : ''}${t.toLowerCase()}`).slice(0, 300))} style={s.pill}>+ {t}</button>
+            ))}
+          </div>
           <div style={{ marginTop: 12 }}>
             <div style={ui.label}>Background color</div>
             <div style={s.pills}>
@@ -282,22 +264,84 @@ function Builder({ d, set, wrap, settings }) {
                   style={{ ...s.colorDot, background: hex, ...(d.background === n ? s.colorOn : {}) }}><span style={s.srOnly}>{n}</span></button>
               ))}
             </div>
-            <div style={{ ...ui.hint, marginTop: 4 }}>Picked: <strong>{d.background || 'none'}</strong> · want something else? Say so in the notes.</div>
+            <div style={{ ...ui.hint, marginTop: 4 }}>Picked: <strong>{d.background}</strong>{d.art ? ' · the design assistant uses it for the next design' : ''}</div>
           </div>
-          <div style={{ ...ui.row, marginTop: 12 }}>
+          <Button type="button" block variant="gradient" loading={making} onClick={create} style={{ marginTop: 12 }}>
+            {versions.length ? '✨ Make another version' : '✨ Create my design'}
+          </Button>
+          {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Drawing your pattern — this takes about 10–20 seconds…</div>}
+          {versions.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div style={ui.label}>Your versions — tap one to use it</div>
+              <div style={s.versionRow}>
+                {versions.map(v => (
+                  <button key={v.id} type="button" onClick={() => set({ art: v.url, artId: v.id, artPrompt: v.prompt })} aria-pressed={d.artId === v.id} style={{ ...s.version, ...(d.artId === v.id ? s.choiceOn : {}) }}>
+                    <img src={v.url} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} />
+                  </button>
+                ))}
+                <button type="button" onClick={() => set({ art: '', artId: '', artPrompt: '' })} aria-pressed={!d.art} style={{ ...s.version, ...(!d.art ? s.choiceOn : {}), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11.5, fontWeight: 700, color: 'var(--mid)', background: bgHex(d.background) }}>
+                  Just color
+                </button>
+              </div>
+            </div>
+          )}
+        </Step>
+
+        <Step n={3} title="Add a photo" optional>
+          <label style={{ ...s.drop, ...(photo ? { padding: 10 } : {}) }}>
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} style={{ display: 'none' }} />
+            {photo ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+                <img src={photo.preview} alt="" style={{ width: 56, height: 56, borderRadius: 10, objectFit: 'cover' }} />
+                <span style={{ minWidth: 0 }}>
+                  <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{photo.name}</strong>
+                  <span style={ui.hint}>{photo.status === 'uploading' ? 'Uploading…' : photo.status === 'error' ? 'Upload failed — tap to try again' : 'Uploaded ✓ · tap to change'}</span>
+                </span>
+              </span>
+            ) : <span><strong>+ Add their photo</strong><br /><span style={ui.hint}>Shown in round frames across the paper · JPG, PNG or WEBP · a clear, well-lit face works best</span></span>}
+          </label>
+          {photo && <button type="button" onClick={removePhoto} style={{ ...s.linkBtn, marginTop: 8 }}>Remove photo</button>}
+          {photo?.small && <div style={s.warn}>This photo is on the small side and may print a little soft. If you have a larger original, use that one.</div>}
+        </Step>
+
+        <Step n={4} title="Their name or message">
+          <div style={ui.row}>
             <Field label="Name or message" style={{ flex: 2 }} hint="Printed exactly as typed — double-check the spelling.">
-              <Input value={d.name} maxLength={40} onChange={e => set({ name: e.target.value })} placeholder="e.g. Ava, Happy 5th Birthday Jaxyn" />
+              <Input value={d.name} maxLength={40} onChange={e => set({ name: e.target.value })} placeholder="e.g. Ava · Happy Birthday Jaxyn" />
             </Field>
             <Field label="Age (optional)" style={{ maxWidth: 120 }}>
               <Input value={d.age} maxLength={10} onChange={e => set({ age: e.target.value })} placeholder="e.g. 5" />
             </Field>
           </div>
-          <Field label="Anything else? (optional)" style={{ marginTop: 12 }}>
-            <TextArea rows={2} maxLength={600} value={d.notes} onChange={e => set({ notes: e.target.value })} placeholder="Colors to avoid, a font style you love, who it's for…" />
-          </Field>
+          <div style={{ marginTop: 10 }}>
+            <div style={ui.label}>Lettering</div>
+            <div style={s.pills}>
+              {GIFT_WRAP.fonts.map(([k, label, font]) => (
+                <button key={k} type="button" onClick={() => set({ font: k })} aria-pressed={d.font === k} style={{ ...s.pill, ...(d.font === k ? s.pillOn : {}), font: font.replace('{px}', 16), padding: '6px 14px' }}>{d.name || label}</button>
+              ))}
+            </div>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <div style={ui.label}>Lettering color</div>
+            <div style={s.pills}>
+              <button type="button" onClick={() => set({ ink: 'auto' })} aria-pressed={d.ink === 'auto'} style={{ ...s.pill, ...(d.ink === 'auto' ? s.pillOn : {}) }}>Auto</button>
+              {GIFT_WRAP.backgrounds.map(([n, hex]) => (
+                <button key={n} type="button" onClick={() => set({ ink: n })} aria-pressed={d.ink === n} title={n}
+                  style={{ ...s.colorDot, width: 28, height: 28, background: hex, ...(d.ink === n ? s.colorOn : {}) }}><span style={s.srOnly}>{n}</span></button>
+              ))}
+            </div>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <div style={ui.label}>Pattern size</div>
+            <div style={s.pills}>
+              {GIFT_WRAP.scales.map(([k, label, inches]) => (
+                <button key={k} type="button" onClick={() => set({ scale: k })} aria-pressed={d.scale === k} style={{ ...s.pill, ...(d.scale === k ? s.pillOn : {}) }}>{label} <span style={{ opacity: 0.7 }}>· repeats every {inches} in</span></button>
+              ))}
+            </div>
+          </div>
         </Step>
 
-        <Step n={3} title="Delivery & your details">
+        <Step n={5} title="Delivery & your details">
           <Field label="Delivery">
             <Select value={f.fulfillment} onChange={setField('fulfillment')} options={[
               { value: 'pickup', label: BRAND.pickupLabel },
@@ -332,11 +376,11 @@ function Builder({ d, set, wrap, settings }) {
         </div>
         <label style={s.agree}>
           <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} required style={{ marginTop: 3 }} />
-          <span>I'll get a <strong>digital proof to approve</strong> (up to {GIFT_WRAP.revisions} revisions) before anything is printed. Custom gift wrap is made just for me, so it's <strong>final sale</strong> once approved. Any photo I upload is mine to use.</span>
+          <span>I approve this design. I've checked the <strong>spelling, colors and photo</strong>, and I understand it will be <strong>printed exactly as shown in the preview</strong> (colors can look slightly different on paper than on screens). Custom gift wrap is made just for me, so it's <strong>final sale</strong>. Any photo I upload is mine to use.</span>
         </label>
         {error && <div style={ui.error}>{error}</div>}
         <Button type="submit" block loading={busy} disabled={Boolean(problem) || !agreed}>
-          {problem && problem !== 'Pick a paper size' ? problem : !totals.size ? 'Pick a size to continue' : `Pay ${fmt(totals.total)} securely →`}
+          {problem && problem !== 'Pick a paper size' ? problem : !totals.size ? 'Pick a size to continue' : `Approve & pay ${fmt(totals.total)} →`}
         </Button>
         <div style={{ ...ui.hint, textAlign: 'center' }}>{REFUND_POLICY.custom} By ordering you agree to our <Link to="/terms" target="_blank">Terms</Link> and <Link to="/privacy" target="_blank">Privacy Policy</Link>.</div>
       </form>
@@ -344,27 +388,47 @@ function Builder({ d, set, wrap, settings }) {
   )
 }
 
-const Step = ({ n, title, children }) => (
+const Step = ({ n, title, optional, children }) => (
   <section>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
       <span style={s.stepDot}>{n}</span>
-      <h3 style={{ ...s.h3, margin: 0 }}>{title}</h3>
+      <h3 style={{ ...s.h3, margin: 0 }}>{title}{optional && <span style={{ ...ui.muted, fontFamily: 'inherit', fontSize: 13 }}> (optional)</span>}</h3>
     </div>
     {children}
   </section>
 )
 const Line = ({ k, v }) => <div style={s.line}><span>{k}</span><span>{v}</span></div>
 
-// Live preview: a repeat tile drawn on a canvas (their photo or the chosen look + their name), shown wrapped on a
-// gift, as the flat sheet, or close up. A starting design shows her real sample art. It's a guide, not the proof.
-function WrapPreview({ d, photoSrc, sizes }) {
+// Live preview, drawn from the recipe by the same code as her print file: a lit 3D gift box wrapped in it,
+// the exact full sheet, and a close-up at the pattern's real scale.
+function WrapPreview({ d, photoSrc }) {
   const [view, setView] = useState('gift')
-  const tile = useTile(d, photoSrc)
-  const sample = d.style === 'describe' ? GIFT_WRAP.samples.find(x => x.key === d.sample) : null
-  const size = sizes.find(z => z.key === d.size) || sizes[0]
-  const paper = sample
-    ? { backgroundImage: `url("${sample.image}")`, backgroundSize: view === 'close' ? '70%' : '45%', backgroundRepeat: 'repeat' }
-    : { backgroundImage: tile ? `url("${tile}")` : 'none', backgroundColor: bgHex(d.background), backgroundSize: view === 'close' ? '60%' : view === 'gift' ? '42%' : '24%', backgroundRepeat: 'repeat' }
+  const [pics, setPics] = useState({ tile: null, sheet: null, close: null })
+  const [loadErr, setLoadErr] = useState('')
+  const size = sizeOf(d.size) || GIFT_WRAP.sizes[0]
+  const tileIn = scaleInches(d.scale)
+  const key = JSON.stringify([d.size, d.background, d.art, d.photo, photoSrc, d.name, d.age, d.font, d.ink, d.scale])
+
+  useEffect(() => {
+    let cancelled = false
+    const t = setTimeout(async () => {
+      try {
+        await loadFonts()
+        const imgs = await loadDesignImages(d, { photoSrc })
+        if (cancelled) return
+        const sheetDpi = 560 / size.inches[0]
+        const close = document.createElement('canvas'); close.width = close.height = 720
+        const cg = close.getContext('2d'); cg.fillStyle = cg.createPattern(drawTile(d, imgs, Math.round(tileIn * 60)), 'repeat'); cg.fillRect(0, 0, 720, 720)
+        setPics({ tile: drawTile(d, imgs, 640).toDataURL('image/jpeg', 0.9), sheet: drawSheet(d, imgs, sheetDpi).toDataURL('image/jpeg', 0.88), close: close.toDataURL('image/jpeg', 0.9) })
+        setLoadErr('')
+      } catch (e) { if (!cancelled) setLoadErr(e.message) }
+    }, 250)
+    return () => { cancelled = true; clearTimeout(t) }
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The box is drawn as 12 × 8 × 6 inches, so the pattern sits on it at its real size.
+  const BOX = { w: 12, d: 8, h: 6 }
+  const face = (inches) => ({ backgroundImage: pics.tile ? `url("${pics.tile}")` : 'none', backgroundColor: bgHex(d.background), backgroundSize: `${(tileIn / inches) * 100}% auto`, backgroundRepeat: 'repeat' })
 
   return (
     <div style={ui.card}>
@@ -376,125 +440,51 @@ function WrapPreview({ d, photoSrc, sizes }) {
           ))}
         </div>
       </div>
-      {view === 'gift' ? (
+      {view === 'gift' && (
         <div style={s.stage}>
-          <div style={s.gift}>
-            <div style={{ ...s.lid, ...paper }} />
-            <div style={{ ...s.box, ...paper }} />
-            <div style={s.ribbonV} />
-            <div style={s.ribbonH} />
-            <svg width="120" height="56" viewBox="0 0 120 56" aria-hidden="true" style={s.bow}>
-              <path d="M60 46C44 20 14 8 10 26c-3 14 22 22 50 20z" fill="#fff" stroke="var(--accent)" strokeWidth="3" />
-              <path d="M60 46C76 20 106 8 110 26c3 14-22 22-50 20z" fill="#fff" stroke="var(--accent)" strokeWidth="3" />
-              <circle cx="60" cy="45" r="9" fill="var(--primary)" />
+          <div style={s.scene}>
+            <div style={s.cube}>
+              <div style={{ ...s.faceFront, ...face(BOX.w) }}><div style={s.shadeFront} /><div style={s.ribbonV} /></div>
+              <div style={{ ...s.faceSide, ...face(BOX.d) }}><div style={s.shadeSide} /><div style={{ ...s.ribbonV, width: '15%', left: '42.5%' }} /></div>
+              <div style={{ ...s.faceTop, ...face(BOX.w) }}><div style={s.shadeTop} /><div style={s.ribbonV} /><div style={s.ribbonH} /></div>
+            </div>
+            <svg viewBox="0 0 160 90" aria-hidden="true" style={s.bow}>
+              <defs>
+                <linearGradient id="satin" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor="#F6E3A6" /><stop offset="0.45" stopColor="#D9AF4E" /><stop offset="0.7" stopColor="#F3D98B" /><stop offset="1" stopColor="#B98B2F" /></linearGradient>
+              </defs>
+              <path d="M80 58 C55 10 8 6 10 38 C12 62 52 64 80 58Z" fill="url(#satin)" stroke="#B98B2F" strokeWidth="1.5" />
+              <path d="M80 58 C105 10 152 6 150 38 C148 62 108 64 80 58Z" fill="url(#satin)" stroke="#B98B2F" strokeWidth="1.5" />
+              <path d="M74 60 L58 88 L70 84 L76 90 L80 62Z" fill="url(#satin)" />
+              <path d="M86 60 L102 88 L90 84 L84 90 L80 62Z" fill="url(#satin)" />
+              <ellipse cx="80" cy="57" rx="12" ry="10" fill="url(#satin)" stroke="#B98B2F" strokeWidth="1.5" />
             </svg>
-            <div style={s.tag}><div style={{ fontSize: 9, fontWeight: 800, letterSpacing: '0.1em', color: 'var(--muted)' }}>TO:</div><div style={s.tagName}>{d.name || 'Their name'}</div></div>
+            <div style={s.floorShadow} />
           </div>
         </div>
-      ) : (
-        <div style={{ ...s.sheet, aspectRatio: view === 'close' ? '1' : `${1 / size.ratio}`, ...paper }} aria-label={`${size.label} sheet preview`} />
       )}
+      {view === 'sheet' && pics.sheet && <img src={pics.sheet} alt={`${size.label} sheet — exact print preview`} style={{ ...s.sheet, aspectRatio: `${size.inches[0]} / ${size.inches[1]}`, maxHeight: 520, width: 'auto', maxWidth: '100%', margin: '0 auto', display: 'block' }} />}
+      {view === 'close' && pics.close && <img src={pics.close} alt="Close-up of the pattern (12 × 12 in)" style={{ ...s.sheet, aspectRatio: '1' }} />}
+      {loadErr && <div style={ui.error}>{loadErr}</div>}
       <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
-        {view === 'sheet' && <><strong>{size.label}</strong> sheet · </>}
-        {sample ? `Starting from “${sample.name}” — we'll make it with your details.` : d.style === 'photo' && !photoSrc ? 'Upload a photo to see it on the paper.' : 'A quick preview to help you picture it.'}
-        {' '}Your real design comes as a proof for you to approve.
+        {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up — the pattern repeats every <strong>{tileIn} in</strong>.</> : <>Wrapped on a 12 × 8 × 6 in gift box.</>}
+        {!d.art && !d.photo && !d.name && ' Create a design, add a photo or type a name to see it here.'}
       </div>
     </div>
   )
 }
 
-const bgHex = (name) => GIFT_WRAP.backgrounds.find(([n]) => n === name)?.[1] || '#FFFFFF'
-// Dark backgrounds get light lettering.
-const isDark = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 140 }
-
-// Draws one 360px repeat tile: background, their photo (two round cut-outs) or simple theme shapes, and their name.
-function useTile(d, photoSrc) {
-  const [url, setUrl] = useState(null)
-  const key = useMemo(() => JSON.stringify([d.background, d.name, d.age, d.theme, d.style, photoSrc]), [d.background, d.name, d.age, d.theme, d.style, photoSrc])
-  useEffect(() => {
-    let cancelled = false
-    const draw = async () => {
-      try { await document.fonts?.load('700 40px "Dancing Script"') } catch { /* fall back to cursive */ }
-      const S = 360
-      const c = document.createElement('canvas'); c.width = S; c.height = S
-      const g = c.getContext('2d')
-      const bg = bgHex(d.background)
-      const ink = isDark(bg) ? '#FFFFFF' : '#A94F6B'
-      g.fillStyle = bg; g.fillRect(0, 0, S, S)
-      // Little confetti so even a plain tile feels like paper.
-      const dots = [[30, 40, '#EFA2B3'], [320, 70, '#8C6A8F'], [190, 330, '#E8C46A'], [80, 250, '#7CCFC9'], [260, 200, '#EFA2B3']]
-      dots.forEach(([x, y, col]) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill() })
-      if (photoSrc) {
-        const img = await loadImage(photoSrc)
-        if (cancelled) return
-        ;[[95, 95], [275, 275]].forEach(([cx, cy]) => {
-          g.save(); g.beginPath(); g.arc(cx, cy, 72, 0, Math.PI * 2); g.closePath()
-          g.fillStyle = '#FFFFFF'; g.fill(); g.beginPath(); g.arc(cx, cy, 66, 0, Math.PI * 2); g.clip()
-          const sc = Math.max(132 / img.naturalWidth, 132 / img.naturalHeight)
-          g.drawImage(img, cx - img.naturalWidth * sc / 2, cy - img.naturalHeight * sc / 2, img.naturalWidth * sc, img.naturalHeight * sc)
-          g.restore()
-        })
-      } else {
-        drawShapes(g, d.theme, ink)
-      }
-      const label = [d.name, d.age && `${d.age}`].filter(Boolean).join(' · ')
-      if (label) {
-        g.fillStyle = ink; g.textAlign = 'center'
-        let size = 40
-        g.font = `700 ${size}px "Dancing Script", cursive`
-        while (g.measureText(label).width > 200 && size > 18) { size -= 2; g.font = `700 ${size}px "Dancing Script", cursive` }
-        g.fillText(label, 275, 105); g.fillText(label, 95, 285)
-      }
-      if (!cancelled) setUrl(c.toDataURL('image/png'))
-    }
-    draw()
-    return () => { cancelled = true }
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
-  return url
-}
-
-const loadImage = (src) => new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = src })
-
-// Simple shapes that hint at the theme (the real clipart is drawn for the proof).
-function drawShapes(g, theme, ink) {
-  const heart = (x, y, r, col) => {
-    g.fillStyle = col; g.beginPath(); g.moveTo(x, y + r * 0.9)
-    g.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.6, y - r * 1.3, x, y - r * 0.4)
-    g.bezierCurveTo(x + r * 0.6, y - r * 1.3, x + r * 1.6, y - r * 0.2, x, y + r * 0.9); g.fill()
-  }
-  const star = (x, y, r, col) => {
-    g.fillStyle = col; g.beginPath()
-    for (let i = 0; i < 10; i++) { const a = Math.PI / 5 * i - Math.PI / 2, rr = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) }
-    g.closePath(); g.fill()
-  }
-  const flower = (x, y, r, col) => {
-    g.fillStyle = col
-    for (let i = 0; i < 5; i++) { const a = Math.PI * 2 / 5 * i; g.beginPath(); g.arc(x + Math.cos(a) * r * 0.6, y + Math.sin(a) * r * 0.6, r * 0.5, 0, Math.PI * 2); g.fill() }
-    g.fillStyle = '#E8C46A'; g.beginPath(); g.arc(x, y, r * 0.35, 0, Math.PI * 2); g.fill()
-  }
-  if (theme === 'Gingham') {
-    g.fillStyle = 'rgba(201,110,136,0.18)'
-    for (let i = 0; i < 360; i += 40) { g.fillRect(i, 0, 20, 360); g.fillRect(0, i, 360, 20) }
-  }
-  const pick = { Florals: flower, Holiday: star, Faith: star, Sports: star, Graduation: star, Confetti: star }[theme] || heart
-  const cols = [ink, '#EFA2B3', '#8C6A8F', '#7CCFC9']
-  ;[[95, 95, 34], [275, 275, 34], [300, 150, 14], [160, 300, 14], [40, 180, 12], [200, 30, 12]].forEach(([x, y, r], i) => pick(x, y, r, cols[i % cols.length]))
-}
-
 const s = {
   notice: { background: 'var(--dark)', color: '#fff', textAlign: 'center', fontSize: 12.5, fontWeight: 700, letterSpacing: '0.04em', padding: '9px 16px' },
+  cover: { width: '100%', height: 'auto', display: 'block', borderRadius: 22, boxShadow: '0 18px 44px rgba(148,82,103,0.18)', border: '1px solid var(--border)' },
   newPill: { display: 'inline-block', background: 'var(--primary)', color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', padding: '4px 10px', borderRadius: 50 },
-  h1: { fontFamily: "'Playfair Display', Georgia, serif", fontSize: 'clamp(32px, 6vw, 50px)', fontWeight: 600, lineHeight: 1.1, margin: '10px 0 0', letterSpacing: '-0.02em' },
+  h1: { fontFamily: "'Playfair Display', Georgia, serif", fontSize: 'clamp(30px, 5.4vw, 46px)', fontWeight: 600, lineHeight: 1.1, margin: '10px 0 0', letterSpacing: '-0.02em' },
   accent: { fontFamily: "'Dancing Script', cursive", color: 'var(--primary)', fontWeight: 700 },
-  lead: { fontSize: 16, lineHeight: 1.65, color: 'var(--mid)', marginTop: 14, maxWidth: 520 },
+  lead: { fontSize: 16, lineHeight: 1.65, color: 'var(--mid)', maxWidth: 560 },
   h2: { fontFamily: "'Playfair Display', Georgia, serif", fontSize: 'clamp(26px, 4vw, 34px)', fontWeight: 600, margin: '6px 0 4px' },
   h3: { fontFamily: "'Playfair Display', Georgia, serif", fontSize: 20, fontWeight: 600 },
   btn: { font: 'inherit', display: 'inline-flex', alignItems: 'center', padding: '13px 22px', borderRadius: 50, border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 800, fontSize: 14, letterSpacing: '0.04em', textTransform: 'uppercase', cursor: 'pointer', textDecoration: 'none' },
   btnGhost: { display: 'inline-flex', alignItems: 'center', padding: '13px 22px', borderRadius: 50, border: '1.5px solid var(--dark)', color: 'var(--dark)', fontWeight: 800, fontSize: 14, letterSpacing: '0.04em', textTransform: 'uppercase', textDecoration: 'none' },
   priceRow: { display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 16, fontSize: 14, color: 'var(--mid)' },
-  heroArt: { position: 'relative', minHeight: 340, display: 'flex', justifyContent: 'center', alignItems: 'center' },
-  heroImg: { position: 'absolute', width: '52%', aspectRatio: '1', objectFit: 'cover', borderRadius: 18, border: '6px solid #fff', boxShadow: '0 14px 36px rgba(148,82,103,0.22)' },
-  heroTilt: [{ left: '4%', top: '8%', transform: 'rotate(-6deg)' }, { right: '4%', top: '2%', transform: 'rotate(5deg)' }, { left: '26%', bottom: '0%', transform: 'rotate(-1deg)', zIndex: 1 }],
   samples: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 16 },
   sample: { ...ui.card, padding: 0, overflow: 'hidden' },
   sampleImg: { width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' },
@@ -511,8 +501,10 @@ const s = {
   choiceOn: { borderColor: 'var(--primary)', background: 'var(--card2)', boxShadow: '0 0 0 2px var(--primary) inset' },
   drop: { display: 'block', textAlign: 'center', padding: '22px 14px', borderRadius: 14, border: '1.5px dashed var(--primary)', background: 'var(--card2)', cursor: 'pointer' },
   warn: { marginTop: 8, padding: '10px 12px', borderRadius: 10, background: 'rgba(199,128,43,0.1)', color: 'var(--warning)', fontSize: 13, fontWeight: 600, lineHeight: 1.45 },
-  sampleRow: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 },
+  sampleRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))', gap: 8 },
   sampleChip: { font: 'inherit', display: 'flex', flexDirection: 'column', gap: 5, padding: 5, borderRadius: 12, borderWidth: 1.5, borderStyle: 'solid', borderColor: 'var(--border)', background: '#fff', cursor: 'pointer', color: 'var(--dark)', textAlign: 'center' },
+  versionRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))', gap: 8 },
+  version: { font: 'inherit', padding: 4, borderRadius: 12, borderWidth: 1.5, borderStyle: 'solid', borderColor: 'var(--border)', background: '#fff', cursor: 'pointer', aspectRatio: '1' },
   pills: { display: 'flex', flexWrap: 'wrap', gap: 7 },
   pill: { font: 'inherit', padding: '7px 13px', borderRadius: 50, borderWidth: 1.5, borderStyle: 'solid', borderColor: 'var(--border)', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: 'var(--mid)' },
   pillOn: { borderColor: 'var(--primary)', background: 'var(--card2)', color: 'var(--dark)' },
@@ -525,15 +517,21 @@ const s = {
   tabs: { display: 'flex', gap: 4, background: 'var(--card2)', borderRadius: 50, padding: 3 },
   tab: { font: 'inherit', border: 'none', background: 'none', borderRadius: 50, padding: '6px 11px', fontSize: 12, fontWeight: 700, color: 'var(--mid)', cursor: 'pointer' },
   tabOn: { background: '#fff', color: 'var(--dark)', boxShadow: '0 1px 4px rgba(0,0,0,0.08)' },
-  stage: { position: 'relative', background: 'linear-gradient(180deg, var(--card2), #fff)', borderRadius: 16, padding: '40px 12px 26px', display: 'flex', justifyContent: 'center' },
-  gift: { position: 'relative', width: 'min(300px, 80%)', aspectRatio: '1 / 0.92' },
-  lid: { position: 'absolute', left: '-5%', right: '-5%', top: '10%', height: '18%', borderRadius: 6, boxShadow: '0 4px 10px rgba(0,0,0,0.15)', zIndex: 2 },
-  box: { position: 'absolute', left: 0, right: 0, top: '26%', bottom: 0, borderRadius: 4, boxShadow: '0 16px 30px rgba(53,44,48,0.18)', zIndex: 1 },
-  ribbonV: { position: 'absolute', left: '45%', width: '10%', top: '10%', bottom: 0, background: 'var(--primary)', zIndex: 3, boxShadow: 'inset 0 0 0 2px rgba(255,255,255,0.25)' },
-  ribbonH: { position: 'absolute', left: 0, right: 0, top: '58%', height: '9%', background: 'var(--primary)', zIndex: 3, boxShadow: 'inset 0 0 0 2px rgba(255,255,255,0.25)' },
-  bow: { position: 'absolute', left: '50%', top: '-6%', transform: 'translateX(-50%)', zIndex: 4, width: '42%', height: 'auto' },
-  tag: { position: 'absolute', right: '-8%', top: '30%', zIndex: 5, background: '#fff', borderRadius: 8, padding: '6px 12px', boxShadow: '0 6px 14px rgba(0,0,0,0.15)', transform: 'rotate(8deg)', textAlign: 'center', minWidth: 80 },
-  tagName: { fontFamily: "'Dancing Script', cursive", fontWeight: 700, fontSize: 20, color: 'var(--secondary)', lineHeight: 1.1 },
-  sheet: { width: '100%', borderRadius: 10, boxShadow: '0 10px 26px rgba(53,44,48,0.16)', border: '1px solid var(--border)' },
+  sheet: { width: '100%', borderRadius: 6, boxShadow: '0 10px 26px rgba(53,44,48,0.18)', border: '1px solid var(--border)' },
   cta: { ...ui.card, textAlign: 'center', background: 'var(--card2)', padding: '32px 20px' },
+
+  // 3D gift box: 240 × 160 × 120 px faces (12 × 8 × 6 in), lit from the top left.
+  stage: { position: 'relative', background: 'radial-gradient(120% 90% at 30% 0%, #fff 0%, var(--card2) 70%)', borderRadius: 16, padding: '70px 10px 40px', display: 'flex', justifyContent: 'center', overflow: 'hidden' },
+  scene: { position: 'relative', width: 300, height: 250, perspective: 1100 },
+  cube: { position: 'absolute', left: 30, top: 70, width: 240, height: 120, transformStyle: 'preserve-3d', transform: 'rotateX(-24deg) rotateY(-34deg)' },
+  faceFront: { position: 'absolute', width: 240, height: 120, transform: 'translateZ(80px)', overflow: 'hidden' },
+  faceSide: { position: 'absolute', width: 160, height: 120, left: 40, transform: 'rotateY(90deg) translateZ(120px)', overflow: 'hidden' },
+  faceTop: { position: 'absolute', width: 240, height: 160, top: -20, transform: 'rotateX(90deg) translateZ(60px)', overflow: 'hidden' },
+  shadeFront: { position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(255,255,255,0.10), rgba(0,0,0,0.10)), linear-gradient(100deg, rgba(255,255,255,0.18) 0%, transparent 35%)' },
+  shadeSide: { position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(0,0,0,0.20), rgba(0,0,0,0.32))' },
+  shadeTop: { position: 'absolute', inset: 0, background: 'linear-gradient(160deg, rgba(255,255,255,0.32), rgba(255,255,255,0.05) 60%, rgba(0,0,0,0.05))' },
+  ribbonV: { position: 'absolute', top: 0, bottom: 0, left: '45%', width: '10%', background: 'linear-gradient(90deg, #B98B2F, #F3D98B 35%, #D9AF4E 60%, #B98B2F)', boxShadow: '0 0 6px rgba(0,0,0,0.25)' },
+  ribbonH: { position: 'absolute', left: 0, right: 0, top: '42.5%', height: '15%', background: 'linear-gradient(180deg, #B98B2F, #F3D98B 35%, #D9AF4E 60%, #B98B2F)', boxShadow: '0 0 6px rgba(0,0,0,0.25)' },
+  bow: { position: 'absolute', left: 92, top: 4, width: 132, height: 'auto', filter: 'drop-shadow(0 6px 6px rgba(0,0,0,0.25))', transform: 'rotate(-6deg)' },
+  floorShadow: { position: 'absolute', left: 30, right: 10, bottom: 6, height: 34, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(53,44,48,0.32), transparent)', zIndex: -1 },
 }

@@ -18,6 +18,7 @@ const routes = {
   'validate-discount':   () => import('./_handlers/validate-discount.js'),
   'create-shop-order':   () => import('./_handlers/create-shop-order.js'),
   'create-wrap-order':   () => import('./_handlers/create-wrap-order.js'),
+  'generate-wrap-art':   () => import('./_handlers/generate-wrap-art.js'),
   'push-config':         () => import('./_handlers/push-config.js'),
   'get-downloads':       () => import('./_handlers/get-downloads.js'),
   'health':              () => import('./_handlers/health.js'),
