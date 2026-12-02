@@ -13,6 +13,19 @@ const oneOf = (v, list) => (list.includes(v) ? v : '')
 // Starting-design pictures: her uploads (https) or images that ship with the site (/img/...).
 const imageUrl = (v) => (typeof v === 'string' && (/^https?:\/\/\S+$/.test(v) || /^\/img\/[\w./-]+$/.test(v)) && v.length <= 600 ? v : '')
 
+// Clean gift wrap files live in the private wrap-files bucket: 'art/…' (design assistant) or 'tiles/…' (her tiles).
+export const wrapFilePath = (v) => (typeof v === 'string' && /^(art|tiles)\/[\w.-]+\.(png|jpg|webp)$/.test(v) ? v : '')
+
+// A description written with a NAME placeholder, when no name was entered: drop the sentences that mention it
+// (and lines left empty), instead of drawing a stand-in word.
+export function withoutNamePlaceholder(text) {
+  return String(text || '').split('\n').map(line => {
+    if (!/\bNAME\b/.test(line)) return line
+    const kept = line.split(/(?<=[.!?])\s+/).filter(x => !/\bNAME\b/.test(x)).join(' ').trim()
+    return kept || null
+  }).filter(l => l !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
 export function cleanSamples(list) {
   return (Array.isArray(list) ? list : [])
     .map((x, i) => ({
@@ -21,7 +34,11 @@ export function cleanSamples(list) {
       kicker: text(x?.kicker, 60),
       text: text(x?.text, 240),
       image: imageUrl(x?.image), // the picture customers see
-      print: imageUrl(x?.print), // optional name-free square pattern tile: printed as is, the name added in our lettering
+      // Optional name-free square pattern tile, printed as is with the name added in our lettering:
+      // `print` = the watermarked preview customers see, `printFile` = the clean tile (private wrap-files bucket,
+      // never sent to customers: get-settings strips it).
+      print: imageUrl(x?.print),
+      printFile: wrapFilePath(x?.printFile),
     }))
     .filter(x => x.name && x.image)
     .slice(0, MAX_SAMPLES)
@@ -72,7 +89,8 @@ export function cleanDesign(d = {}) {
     size: oneOf(d.size, GIFT_WRAP.sizes.map(z => z.key)),
     quantity: Math.max(1, Math.min(MAX_ROLLS, parseInt(d.quantity, 10) || 1)),
     background: oneOf(d.background, colors) || colors[0],
-    art: typeof d.art === 'string' ? d.art : '',
+    art: typeof d.art === 'string' ? d.art : '', // what customers see (a watermarked preview for new designs)
+    artFile: wrapFilePath(d.artFile), // the clean file she prints (set by the server, never trusted from the browser)
     artId: /^[0-9a-f-]{36}$/i.test(d.artId || '') ? d.artId : '',
     artPrompt: text(d.artPrompt, 300),
     photo: typeof d.photo === 'string' ? d.photo : '',

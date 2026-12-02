@@ -547,7 +547,18 @@ function GiftWrapManager({ raw, onSave, flash }) {
     const file = e.target.files[0]; e.target.value = ''
     if (!file) return
     setUploading(`${i}-${field}`)
-    try { setSample(i, { [field]: await uploadFile(file, 'product-images', { auth: true }) }) }
+    try {
+      if (field === 'print') {
+        // The clean tile goes in the private wrap-files bucket; customers only get the watermarked copy.
+        const ext = (file.name.split('.').pop() || '').toLowerCase().replace('jpeg', 'jpg')
+        if (!['png', 'jpg', 'webp'].includes(ext)) throw new Error('Use a PNG, JPG or WEBP tile')
+        const path = `tiles/${Date.now()}-${crypto.randomUUID()}.${ext}`
+        const { error } = await supabase.storage.from('wrap-files').upload(path, file, { contentType: file.type || undefined })
+        if (error) throw new Error(/bucket/i.test(error.message) ? 'Run the gift wrap protection database update first (20261204000000_wrap_files_private.sql)' : `Upload failed: ${error.message}`)
+        const { preview } = await api('wrap-tile-preview', { body: { path }, auth: true })
+        setSample(i, { print: preview, printFile: path })
+      } else setSample(i, { [field]: await uploadFile(file, 'product-images', { auth: true }) })
+    }
     catch (err) { flash(err.message, 'error') } finally { setUploading('') }
   }
   const save = () => {
@@ -597,7 +608,8 @@ function GiftWrapManager({ raw, onSave, flash }) {
                   {!x.print && (uploading === `${i}-print` ? '…' : '+ Tile')}
                 </label>
                 <span style={{ ...ui.hint, marginTop: 0, flex: 1 }}>
-                  {x.print ? <>Print tile ✓ — customers get this design exactly, with their name added in our lettering. <button type="button" onClick={() => setSample(i, { print: '' })} style={styles.inlineLink}>Remove</button></>
+                  {x.print && !x.printFile ? <>This tile isn’t protected — customers can save the clean file. Tap it to upload it again (it’ll be kept private and shown watermarked). <button type="button" onClick={() => setSample(i, { print: '', printFile: '' })} style={styles.inlineLink}>Remove</button></>
+                    : x.print ? <>Print tile ✓ (kept private — customers see a watermarked copy). They get this design exactly, with their name added in our lettering. <button type="button" onClick={() => setSample(i, { print: '', printFile: '' })} style={styles.inlineLink}>Remove</button></>
                     : 'Name-free print tile (optional): one square repeat of this pattern with no names. Without it, the design assistant recreates the design with their name.'}
                 </span>
               </div>

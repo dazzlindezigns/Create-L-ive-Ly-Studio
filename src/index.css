@@ -119,3 +119,6 @@ img { max-width: 100%; }
 }
 /* The 3D gift box is 300px wide: shrink it to fit phone sheets */
 @media (max-width: 440px) { .wrap-scene { transform: scale(0.82); transform-origin: top center; margin-bottom: -40px; } }
+
+/* Gift wrap designs: no long-press "Save image" / drag-out (they're watermarked previews anyway). */
+.no-save img, .no-save canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-select: none; }

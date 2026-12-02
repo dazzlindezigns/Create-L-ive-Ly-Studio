@@ -9,6 +9,8 @@ export default async function handler(req, res) {
   if (error) throw new HttpError(500, error.message)
   const out = {}
   for (const row of data || []) out[row.key] = row.value
+  // Her clean gift wrap print tiles stay private: customers only get the watermarked previews.
+  if (Array.isArray(out.gift_wrap?.samples)) out.gift_wrap = { ...out.gift_wrap, samples: out.gift_wrap.samples.map(({ printFile, ...x }) => x) } // eslint-disable-line no-unused-vars
   res.setHeader('Cache-Control', 'no-store')
   return res.status(200).json(out)
 }

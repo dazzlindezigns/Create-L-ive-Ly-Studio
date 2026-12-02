@@ -2,7 +2,17 @@ import { useState, useEffect } from 'react'
 import { GIFT_WRAP } from '../brand'
 import { designLines, sizeOf } from '../lib/giftWrap'
 import { drawSheet, drawTile, loadDesignImages, loadFonts, printFile, tileInches, artDpi } from '../lib/wrapRender'
+import { supabase } from '../lib/supabase'
 import { ui, Button } from './ui'
+
+// The clean design file (private wrap-files bucket) for printing — customers only ever saw a watermarked
+// preview (`d.art`). Older orders, made before files were private, just have `d.art`.
+async function printSource(d) {
+  if (!d.artFile) return d
+  const { data, error } = await supabase.storage.from('wrap-files').createSignedUrl(d.artFile, 3600)
+  if (error || !data?.signedUrl) throw new Error('The clean design file couldn’t be opened — sign in again and reload')
+  return { ...d, art: data.signedUrl }
+}
 
 // Order page card for Custom Gift Wrap: the design exactly as the customer approved it, and the files to print.
 // Everything is drawn from orders.wrap_design by src/lib/wrapRender.js — the same code their preview used.
@@ -12,6 +22,7 @@ export function WrapPrintSection({ order, flash }) {
   const [sharp, setSharp] = useState(null) // design art's pixels per inch at print size
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const [cleanArt, setCleanArt] = useState('') // signed link to the clean design file
   const size = d && sizeOf(d.size)
 
   useEffect(() => {
@@ -20,7 +31,9 @@ export function WrapPrintSection({ order, flash }) {
     ;(async () => {
       try {
         await loadFonts()
-        const imgs = await loadDesignImages(d)
+        const src = await printSource(d)
+        if (!cancelled) setCleanArt(src.art)
+        const imgs = await loadDesignImages(src)
         if (!cancelled) { setPreview(drawSheet(d, imgs, 300 / (size?.inches[0] || 24)).toDataURL('image/jpeg', 0.85)); setSharp(artDpi(d, imgs)) }
       } catch (e) { if (!cancelled) setErr(e.message) }
     })()
@@ -37,7 +50,7 @@ export function WrapPrintSection({ order, flash }) {
     setBusy(what); setErr('')
     try {
       await loadFonts()
-      const imgs = await loadDesignImages(d)
+      const imgs = await loadDesignImages(await printSource(d))
       if (what === 'print') {
         const out = await printFile(d, imgs)
         save(out.blob, `${base}-${out.dpi}dpi.jpg`)
@@ -62,7 +75,7 @@ export function WrapPrintSection({ order, flash }) {
         <Button block loading={busy === 'print'} disabled={!!busy} onClick={() => run('print')}>⬇ Download print file ({size?.label}, {GIFT_WRAP.printDpi} dpi JPG)</Button>
         <div style={ui.row}>
           <Button small variant="ghost" loading={busy === 'tile'} disabled={!!busy} onClick={() => run('tile')}>Pattern tile (PNG)</Button>
-          {d.art && <a href={d.art} target="_blank" rel="noreferrer" style={styles.fileLink}>Design art ↗</a>}
+          {(cleanArt || d.art) && <a href={cleanArt || d.art} target="_blank" rel="noreferrer" style={styles.fileLink}>Design art ↗</a>}
           {d.photo && <a href={d.photo} target="_blank" rel="noreferrer" style={styles.fileLink}>Their photo ↗</a>}
         </div>
       </div>

@@ -11,7 +11,8 @@
   ],
   "functions": {
     "api/[action].js": {
-      "maxDuration": 60
+      "maxDuration": 300,
+      "includeFiles": "api/_lib/fonts/**"
     }
   },
   "crons": [

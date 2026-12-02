@@ -9,6 +9,8 @@ import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal } from '../components/ui'
 
 const MAX_PHOTO_MB = 20
+// Designs are shown watermarked; also skip the "Save image" menu and dragging the picture out.
+const noSave = (e) => e.preventDefault()
 const SMALL_PHOTO_PX = 1000 // shorter side below this may print soft
 const MAX_VERSIONS = 6      // design assistant results kept to pick from
 
@@ -278,7 +280,7 @@ function Builder({ d, set, wrap, settings }) {
       <Button type="button" block variant="gradient" loading={making} onClick={create} style={{ marginTop: 14 }}>
         {pathVersions.length ? '✨ Make another version' : label}
       </Button>
-      {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Creating your design — this takes about 10–30 seconds…</div>}
+      {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Creating your design — this can take a minute or two. Please keep this page open…</div>}
       {nameChanged && <div style={s.warn}>You changed the name since this version was made. Tap “Make another version”, or choose “Our exact lettering” below.</div>}
       {pathVersions.length > 0 && (
         <div style={{ marginTop: 10 }}>
@@ -297,7 +299,7 @@ function Builder({ d, set, wrap, settings }) {
   )
 
   return (
-    <div className="wrap-cols" ref={colsRef}>
+    <div className="wrap-cols no-save" ref={colsRef} onContextMenu={e => { if (e.target.tagName === 'IMG' || e.target.tagName === 'CANVAS') noSave(e) }}>
       <div className="wrap-preview">
         <WrapPreview d={design} />
       </div>
@@ -410,6 +412,7 @@ function Builder({ d, set, wrap, settings }) {
               <TextArea rows={7} maxLength={4000} value={prompt} onChange={e => setPrompt(e.target.value)} style={{ marginTop: 6 }}
                 placeholder="e.g. Cute cartoon boys with brown skin in red Christmas sweaters and sunglasses, with game controllers, red race cars, Christmas trees and stars" />
               <div style={{ ...ui.hint, display: 'flex', justifyContent: 'space-between' }}><span>Be specific — tap ⓘ for tips{/\bNAME\b/.test(prompt) ? ` · NAME becomes ${d.name ? `“${nameLabel(design)}”` : 'the name below'}` : ''}</span><span>{prompt.length}/4000</span></div>
+              {/\bNAME\b/.test(prompt) && !d.name.trim() && <div style={{ ...ui.hint, color: 'var(--warning)', fontWeight: 700 }}>Your description says NAME — type the name below, or those parts will be left out of the design.</div>}
               {nameFields}
               {backgroundField}
               {makeButton('✨ Create my design')}
@@ -569,7 +572,7 @@ function WrapPreview({ d }) {
   const face = (inches) => ({ backgroundImage: pics.tile ? `url("${pics.tile}")` : 'none', backgroundColor: bgHex(d.background), backgroundSize: `${(tileIn / inches) * 100}% auto`, backgroundRepeat: 'repeat' })
 
   return (
-    <div style={ui.card}>
+    <div className="no-save" style={ui.card} onContextMenu={noSave} onDragStart={noSave}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <div style={ui.eyebrow}>Your preview</div>
         <div style={s.tabs} role="tablist">
@@ -604,7 +607,7 @@ function WrapPreview({ d }) {
       {view === 'close' && pics.close && <img src={pics.close} alt="Close-up of the pattern (12 × 12 in)" style={{ ...s.sheet, aspectRatio: '1' }} />}
       {loadErr && <div style={ui.error}>{loadErr}</div>}
       <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
-        {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up{d.layout === 'sheet' && d.art ? ' — at real size' : <> — the pattern repeats every <strong>{tileIn} in</strong></>}.</> : <>Wrapped on a 12 × 8 × 6 in gift box.</>}
+        {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up{d.layout === 'sheet' && d.art ? ' — at real size' : <> — the pattern repeats every <strong>{tileIn} in</strong></>}.</> : <>Wrapped on a 12 × 8 × 6 in gift box.</>}{d.art && <> The “PREVIEW” watermark protects your design and isn’t printed.</>}
         {!d.art && !d.name && ' Create your design to see it here.'}
       </div>
     </div>

@@ -8,6 +8,7 @@ import { cleanDesign, designProblem, designLines, wrapSettings, wrapTotals } fro
 // design recipe is saved on the order (orders.wrap_design) — what they approved is exactly what she prints, by
 // downloading the print file from the order page (no proofs). She hears about it once it's paid (stripe-webhook.js).
 // The design art must be one the design assistant made (wrap_designs); the photo must be this site's upload.
+// `art` is the watermarked preview the customer saw; `artFile` the clean private file her print file uses.
 export default async function handler(req, res) {
   requireMethod(req, 'POST')
   const b = req.body || {}
@@ -24,13 +25,14 @@ export default async function handler(req, res) {
   if (!b.agreed) throw new HttpError(400, 'Please tick the box to agree to the proof and final-sale terms')
 
   const design = cleanDesign(b.design)
+  design.artFile = '' // the clean print file comes only from our records below
   // Only photos uploaded through this site's order-files bucket, and art the design assistant made, are accepted.
   design.photo = design.photo ? storageUrlsOnly([design.photo], 'order-files')?.[0] || '' : ''
   // Her starting design's own print tile (Shop → Gift wrap): printed as is, the name added in our lettering.
   const sample = design.path === 'style' && !design.artId ? wrapSettings(settings).samples.find(x => x.key === design.sample && x.print) : null
   if (sample) {
     if (design.art !== sample.print) throw new HttpError(400, 'That design couldn’t be found — please pick it again')
-    Object.assign(design, { nameMode: 'typeset', artName: '', artPrompt: `Her design: ${sample.name}`, photo: '', layout: 'tile' })
+    Object.assign(design, { nameMode: 'typeset', artName: '', artPrompt: `Her design: ${sample.name}`, photo: '', layout: 'tile', artFile: sample.printFile || '' })
   } else if (design.art || design.artId) {
     const { data: art } = design.artId ? await supabase.from('wrap_designs').select('*').eq('id', design.artId).maybeSingle() : { data: null }
     if (!art || art.image_url !== design.art) throw new HttpError(400, 'That design couldn’t be found — please create it again')
@@ -38,6 +40,7 @@ export default async function handler(req, res) {
     design.artPrompt = art.prompt || design.artPrompt
     design.artName = art.name || ''
     design.layout = 'sheet'
+    design.artFile = art.file_path || '' // the clean, unwatermarked art (private); older designs only have image_url
     if (art.photo_url) { design.photo = art.photo_url; design.photoStyle = art.photo_style || design.photoStyle }
   }
   const problem = designProblem(design)
