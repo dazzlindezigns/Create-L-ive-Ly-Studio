@@ -48,7 +48,13 @@ export function cleanWrapSettings(v = {}) {
 export const scaleInches = (key) => (GIFT_WRAP.scales.find(([k]) => k === key) || GIFT_WRAP.scales[1])[2]
 export const sizeOf = (key) => GIFT_WRAP.sizes.find(z => z.key === key) || null
 
+export const PHOTO_STYLES = [['cartoon', 'Cartoon character', 'Turned into an illustrated character in the design’s style'], ['cutout', 'Real photo cut-out', 'Their real photo with the background removed']]
+// How the name appears: drawn into the art by the design assistant (matches the style; check the spelling),
+// or typeset by us on top (exact spelling, our lettering).
+export const NAME_MODES = [['art', 'Drawn into the design'], ['typeset', 'Our exact lettering']]
+
 // What the customer chose, tidied. `art` (design assistant result) and `photo` are URLs the server checks again.
+// The photo is never printed as is: the design assistant turns it into cut-out characters inside the art.
 export function cleanDesign(d = {}) {
   const colors = GIFT_WRAP.backgrounds.map(([n]) => n)
   return {
@@ -59,18 +65,28 @@ export function cleanDesign(d = {}) {
     artId: /^[0-9a-f-]{36}$/i.test(d.artId || '') ? d.artId : '',
     artPrompt: text(d.artPrompt, 300),
     photo: typeof d.photo === 'string' ? d.photo : '',
-    name: text(d.name, 40),
-    age: text(d.age, 10),
-    font: oneOf(d.font, GIFT_WRAP.fonts.map(([k]) => k)) || 'script',
+    photoStyle: oneOf(d.photoStyle, PHOTO_STYLES.map(([k]) => k)) || 'cartoon',
+    name: text(d.name, 40).replace(/"/g, ''), // no quote marks: the name goes into the design assistant's instructions
+    age: text(d.age, 10).replace(/"/g, ''),
+    nameMode: d.nameMode === 'typeset' ? 'typeset' : 'art',
+    artName: text(d.artName, 60), // the words the chosen art was drawn with, as nameLabel() (the server sets it from wrap_designs)
+    font: oneOf(d.font, GIFT_WRAP.fonts.map(([k]) => k)) || 'bubbly',
     ink: d.ink === 'auto' || !d.ink ? 'auto' : oneOf(d.ink, colors) || 'auto',
     scale: oneOf(d.scale, GIFT_WRAP.scales.map(([k]) => k)) || 'medium',
   }
 }
 
+// The words drawn into the art: the name, plus the age when there is one (e.g. “Ava · 5”).
+export const nameLabel = (d) => [d.name, d.age].filter(Boolean).join(' · ')
+
 // What's missing before they can order (null when ready).
 export function designProblem(d) {
   if (!d.size) return 'Pick a paper size'
-  if (!d.art && !d.photo && !d.name) return 'Create a design, add a photo or type a name'
+  if (!d.art && !d.name) return 'Create your design first (or type a name for a simple name pattern)'
+  if (d.photo && !d.art) return 'Tap “Create my design” to put their photo into the design'
+  // A name drawn into the art can't be changed afterwards — the art has to be made again.
+  const label = nameLabel(d)
+  if (d.art && d.nameMode === 'art' && label !== (d.artName || '')) return d.artName ? `This design says “${d.artName}” — make a new version for ${label ? `“${label}”` : 'no name'}, or use our exact lettering` : 'This design has no name in it — make a new version, or use our exact lettering'
   return null
 }
 
@@ -80,9 +96,9 @@ export function designLines(d) {
   const scale = GIFT_WRAP.scales.find(([k]) => k === d.scale)
   return [
     ['Design art', d.art ? (d.artPrompt ? `Created from “${d.artPrompt}”` : 'Created with the design assistant') : 'None (solid background)'],
-    ['Photo', d.photo ? 'Their photo' : ''],
+    ['Photo', d.photo ? (d.photoStyle === 'cutout' ? 'Their photo as a real cut-out' : 'Their photo as a cartoon character') : ''],
     ['Background', d.background],
-    ['Name or message', d.name && `“${d.name}”${d.age ? ` · ${d.age}` : ''} (${font} lettering)`],
+    ['Name or message', d.name && `“${d.name}”${d.age ? ` · ${d.age}` : ''} (${d.art && d.nameMode === 'art' ? 'drawn into the design' : `${font} lettering`})`],
     ['Pattern size', scale && `${scale[1]} (repeats every ${scale[2]} in)`],
   ].filter(([, v]) => v)
 }

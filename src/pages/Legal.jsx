@@ -32,6 +32,7 @@ export function PrivacyPage() {
         <li>To ask once if you’d like to leave a review after your order is complete.</li>
         <li>To answer your questions and keep records for taxes and accounting.</li>
         <li>For custom requests, we may use a pricing assistant service to help prepare an estimate from your request details and photos. A person (us) reviews every quote before it’s sent.</li>
+        <li>For custom gift wrap, the description, name and any photo you add are sent to our design assistant service to create your pattern. We use them only to make your design and your order.</li>
       </ul>
       <p>We don’t send marketing newsletters from this site, and we don’t use advertising or tracking cookies.</p>
 
@@ -72,6 +73,9 @@ export function TermsPage() {
 
       <h2 style={s.h2}>Shop items</h2>
       <p>Shop items are made exactly as shown — we can’t add names, colors or other changes to shop orders. Handmade and printed pieces can vary slightly from photos and between screens; that’s part of their charm. For something personalized, <Link to="/custom">request a custom order</Link>.</p>
+
+      <h2 style={s.h2}>Custom gift wrap</h2>
+      <p>Gift wrap is designed by you in our designer and printed exactly as you approve it — there's no separate proof, so please check names, spelling, colors and photos before you order. Colors can look slightly different on paper than on screens. Designs are original artwork; we don't print trademarked or copyrighted characters. You confirm you have the right to use any photo you add. Custom gift wrap is final sale.</p>
 
       <h2 style={s.h2}>Custom orders</h2>
       <p>Custom work starts with a quote. When you sign and pay the quote (or its deposit), you agree to the terms listed on it, including proof approvals, revision rounds and turnaround. Production starts after you approve your proof, and you confirm you have the right to use any artwork, logos or images you send us.</p>

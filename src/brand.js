@@ -23,7 +23,7 @@ export const BRAND = {
   // Shown on the Privacy Policy and Terms pages as the way to reach her. Leave '' to say "reply to any email from us".
   contactEmail: '',
   legalState: 'New York', // governing law on the Terms page
-  legalUpdated: 'October 24, 2026', // change when the Privacy Policy or Terms text changes
+  legalUpdated: 'December 2, 2026', // change when the Privacy Policy or Terms text changes
 }
 
 // Footer credit for the agency that built this app.
@@ -99,12 +99,12 @@ export const GIFT_WRAP = {
   // Print files: dots per inch of the downloaded sheet, and how big one repeat of the pattern is.
   printDpi: 150,
   scales: [['small', 'Small', 6], ['medium', 'Medium', 9], ['large', 'Large', 12]],
-  // Lettering for the name/message (all loaded in index.html).
+  // Our exact lettering for the name/message, bold and outlined like her samples (all loaded in index.html).
   fonts: [
-    ['script', 'Script', '700 {px}px "Dancing Script", cursive'],
     ['bubbly', 'Bubbly', '600 {px}px "Fredoka", sans-serif'],
-    ['classic', 'Classic', '600 {px}px "Playfair Display", Georgia, serif'],
     ['bold', 'Bold', '800 {px}px "Montserrat", Arial, sans-serif'],
+    ['script', 'Script', '700 {px}px "Dancing Script", cursive'],
+    ['classic', 'Classic', '600 {px}px "Playfair Display", Georgia, serif'],
   ],
   // Starting designs (style inspiration for the design assistant). Defaults until she edits them in
   // Shop → Gift wrap (settings.gift_wrap.samples).

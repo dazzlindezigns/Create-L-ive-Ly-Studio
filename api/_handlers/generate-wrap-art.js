@@ -1,11 +1,14 @@
 import crypto from 'crypto'
 import { db, requireMethod, HttpError, APP_URL } from '../_lib/core.js'
 import { GIFT_WRAP } from '../../src/brand.js'
-import { wrapSettings } from '../../src/lib/giftWrap.js'
+import { wrapSettings, nameLabel, PHOTO_STYLES } from '../../src/lib/giftWrap.js'
+import { storageUrlsOnly } from '../_lib/validate.js'
 
-// Gift wrap design assistant (public, /gift-wrap): turns a description (and optionally one of her starting
-// designs as style inspiration) into ONE square repeat tile of wrapping-paper art. The art never has lettering —
-// the customer's name is typeset on top by src/lib/wrapRender.js, so it's always spelled exactly right.
+// Gift wrap design assistant (public, /gift-wrap): makes ONE square repeat tile of wrapping-paper art in her
+// samples' look — a packed, sticker-style pattern of cut-out characters and themed clipart — from a description,
+// optionally one of her starting designs (style reference), their photo (turned into cut-out cartoon characters
+// or real-photo cut-outs; never framed) and their name drawn into the art. The customer approves the result as is,
+// so a misspelled name is caught in the preview (they make another version or switch to our exact lettering).
 // Saved in order-files/wrap-art/ and listed in wrap_designs; create-wrap-order only accepts art listed there.
 const MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image'
 const PER_HOUR = 6        // per visitor
@@ -26,7 +29,11 @@ export default async function handler(req, res) {
 
   const description = String(b.prompt || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
   const sample = wrap.samples.find(x => x.key === b.sample) || null
-  if (!description && !sample) throw new HttpError(400, 'Describe the design you want, or pick a starting design')
+  const photo = storageUrlsOnly([b.photo], 'order-files')?.[0] || null
+  const photoStyle = PHOTO_STYLES.some(([k]) => k === b.photoStyle) ? b.photoStyle : 'cartoon'
+  const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f\u007f"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
+  const label = b.nameMode === 'typeset' ? '' : nameLabel({ name: clean(b.name, 40), age: clean(b.age, 10) })
+  if (!description && !sample && !photo) throw new HttpError(400, 'Describe the design you want, pick a starting style or add a photo')
   const background = GIFT_WRAP.backgrounds.find(([n]) => n === b.background)?.[0] || ''
 
   // Limits: a few designs per visitor per hour/day, and a daily total for the whole site.
@@ -45,26 +52,39 @@ export default async function handler(req, res) {
   if (await count(24, false) >= (Number(raw.dailyCap) > 0 ? Number(raw.dailyCap) : DAILY_DEFAULT)) throw new HttpError(429, 'The design assistant is very busy today — please try again tomorrow')
 
   const parts = []
-  if (sample) {
-    const src = sample.image.startsWith('/') ? `${APP_URL}${sample.image}` : sample.image
+  const attach = async (src, caption) => {
     const img = await fetch(src).catch(() => null)
-    if (img?.ok) parts.push({ inlineData: { mimeType: img.headers.get('content-type') || 'image/jpeg', data: Buffer.from(await img.arrayBuffer()).toString('base64') } })
+    if (!img?.ok) return false
+    const buf = Buffer.from(await img.arrayBuffer())
+    if (buf.length > 10 * 1024 * 1024) throw new HttpError(400, 'That photo is too large (10 MB max)')
+    parts.push({ text: caption }, { inlineData: { mimeType: img.headers.get('content-type') || 'image/jpeg', data: buf.toString('base64') } })
+    return true
   }
+  const hasStyle = sample && await attach(sample.image.startsWith('/') ? `${APP_URL}${sample.image}` : sample.image, 'STYLE REFERENCE (match this look only):')
+  const hasPhoto = photo && await attach(photo, 'PHOTO OF THE PERSON to feature:')
+  if (photo && !hasPhoto) throw new HttpError(400, 'That photo couldn’t be loaded — please upload it again')
   const prompt = [
-    'Create ONE square tile of a seamless, repeating gift-wrapping-paper pattern.',
-    description && `What it should show: ${description}.`,
-    parts.length && `Use the attached wrapping paper only as STYLE inspiration (colors, illustration style, density). Do not copy any names or words from it.`,
-    background && `Main background color: ${background.toLowerCase()}.`,
-    'Bright, crisp, high-quality illustration suitable for printing. Motifs evenly spread across the whole tile, with a little open space between them. The left/right and top/bottom edges must continue seamlessly so the tile repeats with no visible seams.',
-    'Absolutely NO words, letters, numbers, names, logos, watermarks or text of any kind (a name is added separately).',
-    'Original artwork only — no trademarked or copyrighted characters or brand logos. Family-friendly.',
+    'Create ONE square tile of a seamless, repeating personalized gift-wrapping-paper pattern.',
+    'Look: a joyful, densely packed all-over pattern of cut-out elements — characters and themed clipart placed close together at different sizes and angles, each one a clean cut-out with no frames, borders, circles or boxes around it, on a',
+    background ? `${background.toLowerCase()} background.` : 'light background.',
+    description && `Theme and what to include: ${description}.`,
+    hasStyle && 'Match the illustration style, colors, density and character style of the style reference, but create new artwork; do not copy any names or words from it.',
+    hasPhoto && (photoStyle === 'cutout'
+      ? 'Feature the person from the photo as REAL PHOTO cut-outs: the background fully removed, their face and features kept exactly as in the photo, shown 3 to 5 times at different sizes among the clipart. No frames or circles.'
+      : 'Feature the person from the photo as a cute, friendly illustrated cartoon character (keep their skin tone, hair style, hair color and features recognizable), shown 3 to 5 times in different playful poses as cut-out characters. No frames or circles.'),
+    label
+      ? `Write the words "${label}" 3 to 5 times across the tile in big, bold, bubbly lettering with a thick white outline and a soft drop shadow, like personalized wrapping paper. Spell it EXACTLY "${label}", letter for letter, and write no other words, letters or numbers.`
+      : 'Absolutely NO words, letters, numbers, names, logos, watermarks or text of any kind.',
+    'Bright, crisp, high-quality illustration suitable for printing. Elements spread across the whole tile; the left/right and top/bottom edges must continue seamlessly so the tile repeats with no visible seams.',
+    'Original artwork only — no trademarked or copyrighted characters (no cartoon or movie characters) or brand logos. Family-friendly.',
   ].filter(Boolean).join(' ')
   parts.push({ text: prompt })
 
   const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '1:1' } } }),
+    // GEMINI_IMAGE_SIZE (e.g. 2K) asks newer image models for a bigger tile — sharper prints.
+    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '1:1', ...(process.env.GEMINI_IMAGE_SIZE ? { imageSize: process.env.GEMINI_IMAGE_SIZE } : {}) } } }),
   })
   const data = await resp.json().catch(() => ({}))
   if (!resp.ok) {
@@ -79,7 +99,9 @@ export default async function handler(req, res) {
   const { error: upErr } = await supabase.storage.from('order-files').upload(path, Buffer.from(out.data, 'base64'), { contentType: out.mimeType || 'image/png' })
   if (upErr) throw new HttpError(500, upErr.message)
   const url = supabase.storage.from('order-files').getPublicUrl(path).data.publicUrl
-  const { data: row, error } = await supabase.from('wrap_designs').insert({ image_url: url, prompt: description || `Inspired by ${sample.name}`, ip_hash: ipHash }).select('id').single()
-  if (error) throw new HttpError(500, error.message)
-  return res.status(200).json({ id: row.id, url, prompt: description || `Inspired by ${sample.name}` })
+  const summary = description || (sample ? `Inspired by ${sample.name}` : 'From their photo')
+  const { data: row, error } = await supabase.from('wrap_designs')
+    .insert({ image_url: url, prompt: summary, ip_hash: ipHash, name: label || null, photo_url: photo, photo_style: photo ? photoStyle : null }).select('id').single()
+  if (error) throw new HttpError(500, /name|photo/.test(error.message) ? 'The design assistant is being set up — please try again soon' : error.message)
+  return res.status(200).json({ id: row.id, url, prompt: summary, name: label, photo, photoStyle: photo ? photoStyle : null })
 }

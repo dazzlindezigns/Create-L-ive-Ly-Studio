@@ -1,8 +1,6 @@
 // Draws Custom Gift Wrap from a design recipe (src/lib/giftWrap.js). Browser only (canvas).
 // The SAME functions make the customer's preview and her print file, so what they approve is what prints:
-//   one square repeat tile = background color → design art → their photo (two round cut-outs) → their name,
-//   and the sheet is that tile repeated every `scale` inches across the paper size.
-// Items that cross a tile edge are drawn on every side so the repeat has no seams.
+//   one square repeat tile (see drawTile) repeated every `scale` inches across the paper size.
 import { COLORS, GIFT_WRAP } from '../brand.js'
 import { scaleInches, sizeOf } from './giftWrap.js'
 
@@ -20,10 +18,9 @@ export function loadImage(src) {
   })
 }
 
-// Images used by a recipe. `photoSrc` lets the page use the local file while it uploads.
-export async function loadDesignImages(d, { photoSrc } = {}) {
-  const [art, photo] = await Promise.all([loadImage(d.art), loadImage(photoSrc || d.photo)])
-  return { art, photo }
+// Images used by a recipe (the photo isn't drawn: it lives inside the art as cut-out characters).
+export async function loadDesignImages(d) {
+  return { art: await loadImage(d.art) }
 }
 
 export async function loadFonts() {
@@ -36,7 +33,9 @@ const cover = (g, img, x, y, w, h) => {
 }
 const everywhere = (S, fn) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy) }
 
-// One square tile, S pixels wide.
+// One square tile, S pixels wide: background → design art (which already holds the cut-out characters and,
+// in "drawn into the design" mode, the name) → our typeset name when the customer chose exact lettering
+// (or there's no art: a simple name pattern).
 export function drawTile(d, imgs, S) {
   const c = document.createElement('canvas'); c.width = S; c.height = S
   const g = c.getContext('2d')
@@ -44,38 +43,28 @@ export function drawTile(d, imgs, S) {
   g.fillStyle = bg; g.fillRect(0, 0, S, S)
   if (imgs.art) cover(g, imgs.art, 0, 0, S, S)
 
-  const spots = imgs.photo ? [[0.25, 0.25], [0.75, 0.75]] : []
-  const names = imgs.photo ? [[0.75, 0.27], [0.25, 0.77]] : [[0.25, 0.27], [0.75, 0.77]]
-  for (const [fx, fy] of spots) everywhere(S, (dx, dy) => {
-    const cx = fx * S + dx, cy = fy * S + dy, r = 0.16 * S
-    g.save()
-    g.shadowColor = 'rgba(0,0,0,0.22)'; g.shadowBlur = 0.025 * S; g.shadowOffsetY = 0.008 * S
-    g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(cx, cy, r + 0.014 * S, 0, Math.PI * 2); g.fill()
-    g.restore()
-    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip()
-    cover(g, imgs.photo, cx - r, cy - r, r * 2, r * 2)
-    g.restore()
-  })
-
-  if (d.name) {
+  const typeset = d.name && (!imgs.art || d.nameMode === 'typeset')
+  if (typeset) {
     const font = (GIFT_WRAP.fonts.find(([k]) => k === d.font) || GIFT_WRAP.fonts[0])[2]
     const fill = d.ink && d.ink !== 'auto' ? bgHex(d.ink) : !imgs.art && isDark(bg) ? '#FFFFFF' : COLORS.secondary
-    const stroke = isDark(fill) ? '#FFFFFF' : COLORS.dark
-    let px = 0.11 * S
+    const outline = isDark(fill) ? '#FFFFFF' : COLORS.dark
+    let px = 0.1 * S
     const set = (p) => { g.font = font.replace('{px}', Math.round(p)) }
     set(px)
-    while (g.measureText(d.name).width > 0.44 * S && px > 0.035 * S) { px *= 0.94; set(px) }
+    while (g.measureText(d.name).width > 0.42 * S && px > 0.035 * S) { px *= 0.94; set(px) }
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'
+    // Bold "sticker" lettering like her samples: thick outline with a soft drop shadow.
     const line = (txt, x, y, p) => {
       set(p)
-      // An outline keeps the name readable over busy art (and looks like a printed sticker on plain paper).
-      if (imgs.art || imgs.photo) { g.strokeStyle = stroke; g.lineWidth = p * 0.16; g.strokeText(txt, x, y) }
+      g.save(); g.shadowColor = 'rgba(0,0,0,0.25)'; g.shadowBlur = p * 0.12; g.shadowOffsetY = p * 0.06
+      g.strokeStyle = outline; g.lineWidth = p * 0.22; g.strokeText(txt, x, y); g.restore()
       g.fillStyle = fill; g.fillText(txt, x, y)
     }
-    for (const [fx, fy] of names) everywhere(S, (dx, dy) => {
+    // Staggered rows, four names per tile; drawn on every side so names crossing an edge repeat seamlessly.
+    for (const [fx, fy] of [[0.25, 0.13], [0.75, 0.38], [0.25, 0.63], [0.75, 0.88]]) everywhere(S, (dx, dy) => {
       const x = fx * S + dx, y = fy * S + dy
-      line(d.name, x, d.age ? y - px * 0.35 : y, px)
-      if (d.age) line(d.age, x, y + px * 0.75, px * 0.7)
+      line(d.name, x, d.age ? y - px * 0.3 : y, px)
+      if (d.age) line(d.age, x, y + px * 0.7, px * 0.65)
     })
   }
   return c

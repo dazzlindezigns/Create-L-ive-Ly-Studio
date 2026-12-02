@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, uploadFile } from '../lib/api'
 import { fmt } from '../lib/money'
 import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
-import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, MAX_ROLLS } from '../lib/giftWrap'
+import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PHOTO_STYLES, NAME_MODES } from '../lib/giftWrap'
 import { drawTile, drawSheet, loadDesignImages, loadFonts, bgHex } from '../lib/wrapRender'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading } from '../components/ui'
@@ -17,7 +17,7 @@ const MAX_VERSIONS = 6      // design assistant results kept to pick from
 // src/lib/wrapRender.js from the same recipe as her print file, so what they approve is exactly what prints.
 export default function GiftWrap() {
   const [settings, setSettings] = useState(null)
-  const [d, setD] = useState({ size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', photo: '', name: '', age: '', font: 'script', ink: 'auto', scale: 'medium' })
+  const [d, setD] = useState({ size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', artName: '', photo: '', photoStyle: 'cartoon', name: '', age: '', nameMode: 'art', font: 'bubbly', ink: 'auto', scale: 'medium' })
   const [inspiration, setInspiration] = useState('')
   const builderRef = useRef(null)
 
@@ -84,8 +84,8 @@ export default function GiftWrap() {
           </div>
           <div className="grid-3" style={s.steps}>
             {[
-              ['Create the design', 'Describe it or pick a style, and our design assistant draws it. Add their photo if you like.'],
-              ['Make it theirs', 'Add their name, age or message and choose the lettering. The preview shows exactly what will print.'],
+              ['Make it theirs', 'Add their name, age and a photo — we turn them into cut-out characters (cartoon or real photo) right in the design.'],
+              ['Create the design', 'Describe the theme or pick a style and our design assistant draws it. Make versions until you love it — the preview is exactly what prints.'],
               ['Pick a size & order', `${GIFT_WRAP.finish}: ${wrap.sizes.map(z => `${z.label} — ${fmt(z.price)}`).join(', ')}. We print it just as you approved.`],
             ].map(([t, x], i) => (
               <div key={t} style={s.step}>
@@ -161,14 +161,17 @@ function Builder({ d, set, wrap, settings, inspiration, setInspiration }) {
   const sample = wrap.samples.find(x => x.key === inspiration)
 
   const create = async () => {
-    if (!prompt.trim() && !sample) return setError('Describe the design you want, or pick a starting style')
+    if (!prompt.trim() && !sample && !d.photo) return setError('Describe the design you want, pick a starting style or add a photo')
+    if (photo?.status === 'uploading') return setError('Your photo is still uploading — one moment…')
     setMaking(true); setError('')
     try {
-      const r = await api('generate-wrap-art', { body: { prompt, sample: inspiration || null, background: d.background } })
+      const r = await api('generate-wrap-art', { body: { prompt, sample: inspiration || null, background: d.background, photo: d.photo || null, photoStyle: d.photoStyle, name: d.name, age: d.age, nameMode: d.nameMode } })
       setVersions(v => [r, ...v].slice(0, MAX_VERSIONS))
-      set({ art: r.url, artId: r.id, artPrompt: r.prompt })
+      pick(r)
     } catch (err) { setError(err.message) } finally { setMaking(false) }
   }
+  const pick = (v) => set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '' })
+  const nameChanged = d.art && d.nameMode === 'art' && nameLabel(design) !== (d.artName || '')
 
   const onPhoto = async (e) => {
     const file = e.target.files[0]
@@ -214,7 +217,7 @@ function Builder({ d, set, wrap, settings, inspiration, setInspiration }) {
   return (
     <div className="wrap-cols">
       <div style={s.previewCol}>
-        <WrapPreview d={design} photoSrc={photo?.preview} />
+        <WrapPreview d={design} />
       </div>
 
       <form onSubmit={checkout} style={{ ...ui.card, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
@@ -233,7 +236,57 @@ function Builder({ d, set, wrap, settings, inspiration, setInspiration }) {
           </Field>
         </Step>
 
-        <Step n={2} title="Create the design">
+        <Step n={2} title="Who's it for?">
+          <div style={ui.row}>
+            <Field label="Name or message" style={{ flex: 2 }} hint="Spelled exactly like this in the design — double-check it.">
+              <Input value={d.name} maxLength={40} onChange={e => set({ name: e.target.value })} placeholder="e.g. Ava · Happy Birthday Jaxyn" />
+            </Field>
+            <Field label="Age (optional)" style={{ maxWidth: 120 }}>
+              <Input value={d.age} maxLength={10} onChange={e => set({ age: e.target.value })} placeholder="e.g. 5" />
+            </Field>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <div style={ui.label}>Their photo <span style={ui.muted}>(optional)</span></div>
+            <label style={{ ...s.drop, ...(photo ? { padding: 10 } : {}) }}>
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} style={{ display: 'none' }} />
+              {photo ? (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+                  <img src={photo.preview} alt="" style={{ width: 56, height: 56, borderRadius: 10, objectFit: 'cover' }} />
+                  <span style={{ minWidth: 0 }}>
+                    <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{photo.name}</strong>
+                    <span style={ui.hint}>{photo.status === 'uploading' ? 'Uploading…' : photo.status === 'error' ? 'Upload failed — tap to try again' : 'Uploaded ✓ · tap to change'}</span>
+                  </span>
+                </span>
+              ) : <span><strong>+ Add their photo</strong><br /><span style={ui.hint}>We put them right into the design as cut-outs — no frames · a clear, well-lit photo of one person works best</span></span>}
+            </label>
+            {photo && <button type="button" onClick={removePhoto} style={{ ...s.linkBtn, marginTop: 8 }}>Remove photo</button>}
+            {photo?.small && <div style={s.warn}>This photo is on the small side. A larger original gives the design assistant more detail to work with.</div>}
+            {photo && (
+              <div style={{ ...s.choiceGrid, marginTop: 10 }}>
+                {PHOTO_STYLES.map(([k, label, sub]) => (
+                  <button key={k} type="button" onClick={() => set({ photoStyle: k })} aria-pressed={d.photoStyle === k} style={{ ...s.choice, ...(d.photoStyle === k ? s.choiceOn : {}) }}>
+                    <span style={{ fontWeight: 800 }}>{label}</span><span style={ui.hint}>{sub}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {d.name && (
+            <div style={{ marginTop: 10 }}>
+              <div style={ui.label}>How should the name look?</div>
+              <div style={s.choiceGrid}>
+                {NAME_MODES.map(([k, label]) => (
+                  <button key={k} type="button" onClick={() => set({ nameMode: k })} aria-pressed={d.nameMode === k} style={{ ...s.choice, ...(d.nameMode === k ? s.choiceOn : {}) }}>
+                    <span style={{ fontWeight: 800 }}>{label}</span>
+                    <span style={ui.hint}>{k === 'art' ? 'Big bold lettering in the design’s style — check the spelling in the preview' : 'Added in our lettering on top — always spelled exactly'}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </Step>
+
+        <Step n={3} title="Create the design">
           {wrap.samples.length > 0 && (
             <div>
               <div style={ui.label}>Start from a style <span style={ui.muted}>(optional)</span></div>
@@ -248,8 +301,8 @@ function Builder({ d, set, wrap, settings, inspiration, setInspiration }) {
               </div>
             </div>
           )}
-          <Field label="Describe it" style={{ marginTop: 12 }} hint="What should be on the paper? Favorite things, characters' look, colors, theme. Names are added below, not here.">
-            <TextArea rows={2} maxLength={300} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="e.g. little girls with puff buns in pink and teal, hearts and sparkles" />
+          <Field label="Describe it" style={{ marginTop: 12 }} hint="Theme, favorite things, outfits, colors — e.g. pink Christmas pajamas, candy canes, ornaments, teddy bears.">
+            <TextArea rows={2} maxLength={300} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="e.g. pink Christmas pajamas, candy canes, ornaments and gifts" />
           </Field>
           <div style={{ ...s.pills, marginTop: 8 }}>
             {GIFT_WRAP.themes.map(t => (
@@ -264,81 +317,61 @@ function Builder({ d, set, wrap, settings, inspiration, setInspiration }) {
                   style={{ ...s.colorDot, background: hex, ...(d.background === n ? s.colorOn : {}) }}><span style={s.srOnly}>{n}</span></button>
               ))}
             </div>
-            <div style={{ ...ui.hint, marginTop: 4 }}>Picked: <strong>{d.background}</strong>{d.art ? ' · the design assistant uses it for the next design' : ''}</div>
+            <div style={{ ...ui.hint, marginTop: 4 }}>Picked: <strong>{d.background}</strong></div>
           </div>
           <Button type="button" block variant="gradient" loading={making} onClick={create} style={{ marginTop: 12 }}>
             {versions.length ? '✨ Make another version' : '✨ Create my design'}
           </Button>
-          {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Drawing your pattern — this takes about 10–20 seconds…</div>}
+          {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Drawing your pattern — this takes about 10–30 seconds…</div>}
+          {nameChanged && <div style={s.warn}>You changed the name since this version was made. Tap “Make another version”, or choose “Our exact lettering”.</div>}
           {versions.length > 0 && (
             <div style={{ marginTop: 10 }}>
               <div style={ui.label}>Your versions — tap one to use it</div>
               <div style={s.versionRow}>
                 {versions.map(v => (
-                  <button key={v.id} type="button" onClick={() => set({ art: v.url, artId: v.id, artPrompt: v.prompt })} aria-pressed={d.artId === v.id} style={{ ...s.version, ...(d.artId === v.id ? s.choiceOn : {}) }}>
+                  <button key={v.id} type="button" onClick={() => pick(v)} aria-pressed={d.artId === v.id} title={v.name ? `Says “${v.name}”` : 'No name in it'} style={{ ...s.version, ...(d.artId === v.id ? s.choiceOn : {}) }}>
                     <img src={v.url} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} />
                   </button>
                 ))}
-                <button type="button" onClick={() => set({ art: '', artId: '', artPrompt: '' })} aria-pressed={!d.art} style={{ ...s.version, ...(!d.art ? s.choiceOn : {}), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11.5, fontWeight: 700, color: 'var(--mid)', background: bgHex(d.background) }}>
-                  Just color
-                </button>
               </div>
+              <div style={{ ...ui.hint, marginTop: 6 }}>Zoom in with “Close-up” to check the name and faces before you order.</div>
             </div>
           )}
+          {!versions.length && d.name && <div style={{ ...ui.hint, marginTop: 6 }}>Just want their name on a colored background? Skip this — pick “Our exact lettering” above and you'll see it in the preview.</div>}
         </Step>
 
-        <Step n={3} title="Add a photo" optional>
-          <label style={{ ...s.drop, ...(photo ? { padding: 10 } : {}) }}>
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} style={{ display: 'none' }} />
-            {photo ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
-                <img src={photo.preview} alt="" style={{ width: 56, height: 56, borderRadius: 10, objectFit: 'cover' }} />
-                <span style={{ minWidth: 0 }}>
-                  <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{photo.name}</strong>
-                  <span style={ui.hint}>{photo.status === 'uploading' ? 'Uploading…' : photo.status === 'error' ? 'Upload failed — tap to try again' : 'Uploaded ✓ · tap to change'}</span>
-                </span>
-              </span>
-            ) : <span><strong>+ Add their photo</strong><br /><span style={ui.hint}>Shown in round frames across the paper · JPG, PNG or WEBP · a clear, well-lit face works best</span></span>}
-          </label>
-          {photo && <button type="button" onClick={removePhoto} style={{ ...s.linkBtn, marginTop: 8 }}>Remove photo</button>}
-          {photo?.small && <div style={s.warn}>This photo is on the small side and may print a little soft. If you have a larger original, use that one.</div>}
-        </Step>
-
-        <Step n={4} title="Their name or message">
-          <div style={ui.row}>
-            <Field label="Name or message" style={{ flex: 2 }} hint="Printed exactly as typed — double-check the spelling.">
-              <Input value={d.name} maxLength={40} onChange={e => set({ name: e.target.value })} placeholder="e.g. Ava · Happy Birthday Jaxyn" />
-            </Field>
-            <Field label="Age (optional)" style={{ maxWidth: 120 }}>
-              <Input value={d.age} maxLength={10} onChange={e => set({ age: e.target.value })} placeholder="e.g. 5" />
-            </Field>
-          </div>
-          <div style={{ marginTop: 10 }}>
-            <div style={ui.label}>Lettering</div>
-            <div style={s.pills}>
-              {GIFT_WRAP.fonts.map(([k, label, font]) => (
-                <button key={k} type="button" onClick={() => set({ font: k })} aria-pressed={d.font === k} style={{ ...s.pill, ...(d.font === k ? s.pillOn : {}), font: font.replace('{px}', 16), padding: '6px 14px' }}>{d.name || label}</button>
-              ))}
-            </div>
-          </div>
-          <div style={{ marginTop: 10 }}>
-            <div style={ui.label}>Lettering color</div>
-            <div style={s.pills}>
-              <button type="button" onClick={() => set({ ink: 'auto' })} aria-pressed={d.ink === 'auto'} style={{ ...s.pill, ...(d.ink === 'auto' ? s.pillOn : {}) }}>Auto</button>
-              {GIFT_WRAP.backgrounds.map(([n, hex]) => (
-                <button key={n} type="button" onClick={() => set({ ink: n })} aria-pressed={d.ink === n} title={n}
-                  style={{ ...s.colorDot, width: 28, height: 28, background: hex, ...(d.ink === n ? s.colorOn : {}) }}><span style={s.srOnly}>{n}</span></button>
-              ))}
-            </div>
-          </div>
-          <div style={{ marginTop: 10 }}>
+        <Step n={4} title="Finishing touches">
+          <div>
             <div style={ui.label}>Pattern size</div>
             <div style={s.pills}>
               {GIFT_WRAP.scales.map(([k, label, inches]) => (
                 <button key={k} type="button" onClick={() => set({ scale: k })} aria-pressed={d.scale === k} style={{ ...s.pill, ...(d.scale === k ? s.pillOn : {}) }}>{label} <span style={{ opacity: 0.7 }}>· repeats every {inches} in</span></button>
               ))}
             </div>
+            <div style={{ ...ui.hint, marginTop: 4 }}>Smaller repeats look busier and print sharper.</div>
           </div>
+          {d.name && (!d.art || d.nameMode === 'typeset') && (
+            <>
+              <div style={{ marginTop: 10 }}>
+                <div style={ui.label}>Lettering</div>
+                <div style={s.pills}>
+                  {GIFT_WRAP.fonts.map(([k, label, font]) => (
+                    <button key={k} type="button" onClick={() => set({ font: k })} aria-pressed={d.font === k} style={{ ...s.pill, ...(d.font === k ? s.pillOn : {}), font: font.replace('{px}', 16), padding: '6px 14px' }}>{d.name || label}</button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ marginTop: 10 }}>
+                <div style={ui.label}>Lettering color</div>
+                <div style={s.pills}>
+                  <button type="button" onClick={() => set({ ink: 'auto' })} aria-pressed={d.ink === 'auto'} style={{ ...s.pill, ...(d.ink === 'auto' ? s.pillOn : {}) }}>Auto</button>
+                  {GIFT_WRAP.backgrounds.map(([n, hex]) => (
+                    <button key={n} type="button" onClick={() => set({ ink: n })} aria-pressed={d.ink === n} title={n}
+                      style={{ ...s.colorDot, width: 28, height: 28, background: hex, ...(d.ink === n ? s.colorOn : {}) }}><span style={s.srOnly}>{n}</span></button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </Step>
 
         <Step n={5} title="Delivery & your details">
@@ -401,20 +434,20 @@ const Line = ({ k, v }) => <div style={s.line}><span>{k}</span><span>{v}</span><
 
 // Live preview, drawn from the recipe by the same code as her print file: a lit 3D gift box wrapped in it,
 // the exact full sheet, and a close-up at the pattern's real scale.
-function WrapPreview({ d, photoSrc }) {
+function WrapPreview({ d }) {
   const [view, setView] = useState('gift')
   const [pics, setPics] = useState({ tile: null, sheet: null, close: null })
   const [loadErr, setLoadErr] = useState('')
   const size = sizeOf(d.size) || GIFT_WRAP.sizes[0]
   const tileIn = scaleInches(d.scale)
-  const key = JSON.stringify([d.size, d.background, d.art, d.photo, photoSrc, d.name, d.age, d.font, d.ink, d.scale])
+  const key = JSON.stringify([d.size, d.background, d.art, d.name, d.age, d.nameMode, d.font, d.ink, d.scale])
 
   useEffect(() => {
     let cancelled = false
     const t = setTimeout(async () => {
       try {
         await loadFonts()
-        const imgs = await loadDesignImages(d, { photoSrc })
+        const imgs = await loadDesignImages(d)
         if (cancelled) return
         const sheetDpi = 560 / size.inches[0]
         const close = document.createElement('canvas'); close.width = close.height = 720
@@ -467,7 +500,7 @@ function WrapPreview({ d, photoSrc }) {
       {loadErr && <div style={ui.error}>{loadErr}</div>}
       <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
         {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up — the pattern repeats every <strong>{tileIn} in</strong>.</> : <>Wrapped on a 12 × 8 × 6 in gift box.</>}
-        {!d.art && !d.photo && !d.name && ' Create a design, add a photo or type a name to see it here.'}
+        {!d.art && !d.name && ' Create your design to see it here.'}
       </div>
     </div>
   )

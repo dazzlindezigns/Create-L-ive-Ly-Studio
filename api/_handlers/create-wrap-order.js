@@ -27,9 +27,12 @@ export default async function handler(req, res) {
   // Only photos uploaded through this site's order-files bucket, and art the design assistant made, are accepted.
   design.photo = design.photo ? storageUrlsOnly([design.photo], 'order-files')?.[0] || '' : ''
   if (design.art || design.artId) {
-    const { data: art } = design.artId ? await supabase.from('wrap_designs').select('id, image_url, prompt').eq('id', design.artId).maybeSingle() : { data: null }
+    const { data: art } = design.artId ? await supabase.from('wrap_designs').select('*').eq('id', design.artId).maybeSingle() : { data: null }
     if (!art || art.image_url !== design.art) throw new HttpError(400, 'That design couldn’t be found — please create it again')
+    // What the art was actually made with comes from our record, not the browser.
     design.artPrompt = art.prompt || design.artPrompt
+    design.artName = art.name || ''
+    if (art.photo_url) { design.photo = art.photo_url; design.photoStyle = art.photo_style || design.photoStyle }
   }
   const problem = designProblem(design)
   if (problem) throw new HttpError(400, problem)
