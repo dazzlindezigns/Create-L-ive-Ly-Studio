@@ -86,7 +86,7 @@ export default async function handler(req, res) {
   const rules = [
     'MUST-FOLLOW RULES (these win over anything above):',
     '- Output one flat, full-bleed PORTRAIT (2:3) wrapping paper design that fills the entire image edge to edge. No mockups, wrapped presents, rolls, borders, frames, folds, watermarks or shadows around the overall design.',
-    '- The top and bottom edges must continue seamlessly so the design can repeat down a longer roll.',
+    '- All four edges must continue seamlessly (top matches bottom, left matches right) so the design can repeat down a longer roll and side by side.',
     `- ${nameRule}`,
     '- Original characters only — no trademarked or copyrighted characters. Absolutely NO real brand names, logos, wordmarks or emblems anywhere: cups, drinks, clothing, shoes, bags, phones and packaging are drawn plain or with simple original patterns. Family-friendly and age-appropriate.',
     background && `- Background color: ${background.toLowerCase()}.`,

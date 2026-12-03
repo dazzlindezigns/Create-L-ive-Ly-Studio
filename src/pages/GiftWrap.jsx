@@ -19,7 +19,7 @@ const MAX_VERSIONS = 6      // design assistant results kept to pick from
 // src/lib/wrapRender.js from the same recipe as her print file, so what they approve is exactly what prints.
 export default function GiftWrap() {
   const [settings, setSettings] = useState(null)
-  const [d, setD] = useState({ path: 'style', sample: '', themes: [], size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', artName: '', photo: '', photoStyle: 'cartoon', name: '', age: '', nameMode: 'art', font: 'auto', ink: 'auto', scale: 'medium' })
+  const [d, setD] = useState({ path: 'style', sample: '', themes: [], size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', artName: '', photo: '', photoStyle: 'cartoon', name: '', age: '', nameMode: 'art', font: 'auto', ink: 'auto', scale: 'medium', sheetScale: 'full' })
   const builderRef = useRef(null)
 
   useEffect(() => {
@@ -461,7 +461,15 @@ function Builder({ d, set, wrap, settings }) {
               <div style={{ ...ui.hint, marginTop: 4 }}>Smaller repeats look busier and print sharper.</div>
             </div>
           ) : (
-            <div style={ui.hint}>Your design is printed the full width of the paper (2 ft){d.size === '2x6' ? ', repeating down the 6 ft length' : ''} — check “Full sheet” in the preview to see it exactly.</div>
+            <div>
+              <div style={ui.label}>Design size</div>
+              <div style={s.pills}>
+                {GIFT_WRAP.sheetScales.map(([k, label, n]) => (
+                  <button key={k} type="button" onClick={() => set({ sheetScale: k })} aria-pressed={d.sheetScale === k} style={{ ...s.pill, ...(d.sheetScale === k ? s.pillOn : {}) }}>{label} <span style={{ opacity: 0.7 }}>· {n === 1 ? 'one design across' : `${n} across`}</span></button>
+                ))}
+              </div>
+              <div style={{ ...ui.hint, marginTop: 4 }}>{d.sheetScale === 'full' ? `Your design is printed the full width of the paper (2 ft)${d.size === '2x6' ? ', repeating down the 6 ft length' : ''}.` : 'Smaller sizes repeat your design across the paper — busier, and sharper up close.'} Check “Full sheet” in the preview to see it exactly.</div>
+            </div>
           )}
           {d.name && d.art && d.nameMode === 'typeset' && (
             <>
@@ -562,7 +570,7 @@ function WrapPreview({ d }) {
   const [loadErr, setLoadErr] = useState('')
   const size = sizeOf(d.size) || GIFT_WRAP.sizes[0]
   const tileIn = pics.tileIn || scaleInches(d.scale)
-  const key = JSON.stringify([d.size, d.background, d.art, d.name, d.age, d.nameMode, d.font, d.ink, d.scale])
+  const key = JSON.stringify([d.size, d.background, d.art, d.name, d.age, d.nameMode, d.font, d.ink, d.scale, d.sheetScale])
 
   useEffect(() => {
     let cancelled = false

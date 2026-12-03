@@ -5,7 +5,7 @@
 //             sheet), repeated down the length only when the paper is longer than the art (2 × 6 ft);
 //   'tile'  — her name-free print tile, a square repeated every `scale` inches.
 import { COLORS, GIFT_WRAP } from '../brand.js'
-import { scaleInches, sizeOf, typesetFont } from './giftWrap.js'
+import { scaleInches, sizeOf, typesetFont, sheetAcross } from './giftWrap.js'
 
 export const bgHex = (name) => GIFT_WRAP.backgrounds.find(([n]) => n === name)?.[1] || '#FFFFFF'
 const isDark = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 140 }
@@ -39,7 +39,8 @@ const everywhere = (W, H, fn) => { for (const dx of [-W, 0, W]) for (const dy of
 // The repeat's size in inches: [width, height].
 export function tileInches(d, imgs) {
   const sheetW = (sizeOf(d.size) || GIFT_WRAP.sizes[0]).inches[0]
-  if (d.layout === 'sheet' && imgs.art) return [sheetW, sheetW * imgs.art.naturalHeight / imgs.art.naturalWidth]
+  // Sheet art: the paper width divided by how many copies go across (sheetScale; 'full' = 1, older orders too).
+  if (d.layout === 'sheet' && imgs.art) { const w = sheetW / sheetAcross(d.sheetScale); return [w, w * imgs.art.naturalHeight / imgs.art.naturalWidth] }
   const s = scaleInches(d.scale)
   return [s, s]
 }

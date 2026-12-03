@@ -63,6 +63,7 @@ export function cleanWrapSettings(v = {}) {
   return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples, ...(dailyCap ? { dailyCap } : {}) }
 }
 
+export const sheetAcross = (key) => (GIFT_WRAP.sheetScales.find(([k]) => k === key) || GIFT_WRAP.sheetScales[0])[2]
 export const scaleInches = (key) => (GIFT_WRAP.scales.find(([k]) => k === key) || GIFT_WRAP.scales[1])[2]
 export const sizeOf = (key) => GIFT_WRAP.sizes.find(z => z.key === key) || null
 
@@ -102,6 +103,7 @@ export function cleanDesign(d = {}) {
     font: oneOf(d.font, GIFT_WRAP.fonts.map(([k]) => k)) || 'auto', // lettering style (see letteringFor)
     ink: d.ink === 'auto' || !d.ink ? 'auto' : oneOf(d.ink, colors) || 'auto',
     scale: oneOf(d.scale, GIFT_WRAP.scales.map(([k]) => k)) || 'medium',
+    sheetScale: oneOf(d.sheetScale, GIFT_WRAP.sheetScales.map(([k]) => k)) || 'full', // sheet layout: copies across the paper (sheetAcross)
     // 'sheet' = design assistant art: one portrait design the full width of the paper; 'tile' = her square print
     // tile repeated every `scale` inches (see src/lib/wrapRender.js). The server sets it from where the art came from.
     layout: d.layout === 'tile' ? 'tile' : 'sheet',
@@ -130,13 +132,14 @@ export const typesetFont = (key) => { const f = letteringFor(key); return f[2] ?
 export function designLines(d) {
   const font = typesetFont(d.font)[1]
   const scale = GIFT_WRAP.scales.find(([k]) => k === d.scale)
+  const across = sheetAcross(d.sheetScale)
   return [
     ['Designed by', PATHS.find(([k]) => k === d.path)?.[1]],
     ['Design art', d.art ? (d.artPrompt ? (d.path === 'style' ? d.artPrompt : `Created from “${d.artPrompt}”`) : 'Created with the design assistant') : 'None (solid background)'],
     ['Photo', d.photo ? (d.photoStyle === 'cutout' ? 'Their photo as a real cut-out' : 'Their photo as a cartoon character') : ''],
     ['Background', d.background],
     ['Name or message', d.name && `“${d.name}”${d.age ? ` · ${d.age}` : ''} (${d.art && d.nameMode === 'art' ? 'drawn into the design' : `${font} lettering`})`],
-    ['Layout', d.layout === 'tile' ? scale && `Pattern repeats every ${scale[2]} in (${scale[1].toLowerCase()})` : 'One design the full width of the paper'],
+    ['Layout', d.layout === 'tile' ? scale && `Pattern repeats every ${scale[2]} in (${scale[1].toLowerCase()})` : across > 1 ? `Design ${Math.round(24 / across)} in wide, ${across} across the paper` : 'One design the full width of the paper'],
   ].filter(([, v]) => v)
 }
 

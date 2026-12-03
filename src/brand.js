@@ -99,6 +99,9 @@ export const GIFT_WRAP = {
   // Print files: dots per inch of the downloaded sheet, and how big one repeat of the pattern is.
   printDpi: 150,
   scales: [['small', 'Small', 6], ['medium', 'Medium', 9], ['large', 'Large', 12]],
+  // Design size for design-assistant art (one portrait design): how many copies fit across the 2 ft paper.
+  // Smaller = more copies, a busier pattern and a sharper print.
+  sheetScales: [['full', 'Full width', 1], ['large', 'Large', 2], ['medium', 'Medium', 3], ['small', 'Small', 4]],
   // Our exact lettering for the name/message, bold and outlined like her samples (all loaded in index.html).
   // Lettering styles for the name: [key, label, canvas font (our exact lettering), how the design assistant draws it].
   // 'auto' = match the design (the description decides; our lettering falls back to the first real font).
