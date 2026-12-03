@@ -99,7 +99,7 @@ export function cleanDesign(d = {}) {
     age: text(d.age, 10).replace(/"/g, ''),
     nameMode: d.nameMode === 'typeset' ? 'typeset' : 'art',
     artName: text(d.artName, 60), // the words the chosen art was drawn with, as nameLabel() (the server sets it from wrap_designs)
-    font: oneOf(d.font, GIFT_WRAP.fonts.map(([k]) => k)) || 'bubbly',
+    font: oneOf(d.font, GIFT_WRAP.fonts.map(([k]) => k)) || 'auto', // lettering style (see letteringFor)
     ink: d.ink === 'auto' || !d.ink ? 'auto' : oneOf(d.ink, colors) || 'auto',
     scale: oneOf(d.scale, GIFT_WRAP.scales.map(([k]) => k)) || 'medium',
     // 'sheet' = design assistant art: one portrait design the full width of the paper; 'tile' = her square print
@@ -121,9 +121,14 @@ export function designProblem(d) {
   return null
 }
 
+// Lettering style: the design assistant draws the name `[3]`; our exact lettering uses a real font `[2]`
+// ('auto' = match the design, which falls back to the first real font for our lettering).
+export const letteringFor = (key) => GIFT_WRAP.fonts.find(([k]) => k === key) || GIFT_WRAP.fonts[0]
+export const typesetFont = (key) => { const f = letteringFor(key); return f[2] ? f : GIFT_WRAP.fonts.find(x => x[2]) }
+
 // Readable lines for the order, the emails and her dashboard.
 export function designLines(d) {
-  const font = GIFT_WRAP.fonts.find(([k]) => k === d.font)?.[1]
+  const font = typesetFont(d.font)[1]
   const scale = GIFT_WRAP.scales.find(([k]) => k === d.scale)
   return [
     ['Designed by', PATHS.find(([k]) => k === d.path)?.[1]],

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, uploadFile } from '../lib/api'
 import { fmt } from '../lib/money'
 import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
-import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES } from '../lib/giftWrap'
+import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES, letteringFor, typesetFont } from '../lib/giftWrap'
 import { drawTile, drawSheet, loadDesignImages, loadFonts, bgHex, tileInches } from '../lib/wrapRender'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal } from '../components/ui'
@@ -19,7 +19,7 @@ const MAX_VERSIONS = 6      // design assistant results kept to pick from
 // src/lib/wrapRender.js from the same recipe as her print file, so what they approve is exactly what prints.
 export default function GiftWrap() {
   const [settings, setSettings] = useState(null)
-  const [d, setD] = useState({ path: 'style', sample: '', themes: [], size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', artName: '', photo: '', photoStyle: 'cartoon', name: '', age: '', nameMode: 'art', font: 'bubbly', ink: 'auto', scale: 'medium' })
+  const [d, setD] = useState({ path: 'style', sample: '', themes: [], size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', artName: '', photo: '', photoStyle: 'cartoon', name: '', age: '', nameMode: 'art', font: 'auto', ink: 'auto', scale: 'medium' })
   const builderRef = useRef(null)
 
   useEffect(() => {
@@ -151,6 +151,7 @@ function Builder({ d, set, wrap, settings }) {
   const [prompt, setPrompt] = useState('')
   const [versions, setVersions] = useState([]) // design assistant results: [{ id, url, prompt, name, path }]
   const [making, setMaking] = useState(false)
+  const [artFont, setArtFont] = useState('auto') // lettering style the chosen version was drawn in
   const [showTip, setShowTip] = useState(false)
   const [descBg, setDescBg] = useState(false) // describe path: false = their description decides the colors
   const [previewOpen, setPreviewOpen] = useState(false) // phones: the preview opens in a sheet instead of covering the form
@@ -198,15 +199,16 @@ function Builder({ d, set, wrap, settings }) {
       const r = await api('generate-wrap-art', { body: {
         mode: d.path, sample: d.sample || null, prompt: d.path === 'style' ? '' : prompt, themes: d.path === 'photo' ? d.themes : [],
         background: d.path === 'style' || (d.path === 'describe' && !descBg) ? null : d.background, photo: d.path === 'photo' ? d.photo : null, photoStyle: d.photoStyle,
-        name: d.name, age: d.age, nameMode: 'art',
+        name: d.name, age: d.age, nameMode: 'art', font: d.font,
       } })
       const v = { ...r, path: d.path }
       setVersions(list => [v, ...list].slice(0, MAX_VERSIONS * 3))
       pick(v)
     } catch (err) { setError(err.message) } finally { setMaking(false) }
   }
-  const pick = (v) => set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art', layout: 'sheet' })
+  const pick = (v) => { set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art', layout: 'sheet' }); setArtFont(v.font || 'auto') }
   const nameChanged = d.art && d.artId && d.nameMode === 'art' && nameLabel(design) !== (d.artName || '')
+  const fontChanged = !nameChanged && d.art && d.artId && d.nameMode === 'art' && d.artName && artFont !== d.font
   const toggleTheme = (t) => set({ themes: d.themes?.includes(t) ? d.themes.filter(x => x !== t) : [...(d.themes || []), t].slice(0, 6) })
 
   const onPhoto = async (e) => {
@@ -258,6 +260,18 @@ function Builder({ d, set, wrap, settings }) {
       <Field label="Age (optional)" style={{ maxWidth: 120 }}>
         <Input value={d.age} maxLength={10} onChange={e => set({ age: e.target.value })} placeholder="e.g. 5" />
       </Field>
+      {(d.name.trim() || d.age.trim()) && !(d.path === 'style' && sample?.print) && (
+        <div style={{ width: '100%' }}>
+          <div style={ui.label}>Lettering style</div>
+          <div style={s.pills}>
+            {GIFT_WRAP.fonts.map(([k, label, font]) => (
+              <button key={k} type="button" onClick={() => set({ font: k })} aria-pressed={d.font === k} title={label}
+                style={{ ...s.pill, ...(d.font === k ? s.pillOn : {}), ...(font ? { font: font.replace('{px}', 17), padding: '6px 14px' } : {}) }}>{font ? (d.name.trim() || label) : label}</button>
+            ))}
+          </div>
+          <div style={{ ...ui.hint, marginTop: 4 }}>{d.font === 'auto' ? 'The lettering will match the style of your design.' : `The name is drawn in ${letteringFor(d.font)[1].toLowerCase()} lettering, like the button above.`}</div>
+        </div>
+      )}
     </div>
   )
   // On "Describe your design" the description decides the colors unless they pick one here.
@@ -282,6 +296,7 @@ function Builder({ d, set, wrap, settings }) {
       </Button>
       {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Creating your design — this can take a minute or two. Please keep this page open…</div>}
       {nameChanged && <div style={s.warn}>You changed the name since this version was made. Tap “Make another version”, or choose “Our exact lettering” below.</div>}
+      {fontChanged && <div style={s.warn}>You picked a different lettering style — tap “Make another version” to draw the name that way.</div>}
       {pathVersions.length > 0 && (
         <div style={{ marginTop: 10 }}>
           <div style={ui.label}>Your versions — tap one to use it</div>
@@ -453,8 +468,8 @@ function Builder({ d, set, wrap, settings }) {
               <div style={{ marginTop: 10 }}>
                 <div style={ui.label}>Lettering</div>
                 <div style={s.pills}>
-                  {GIFT_WRAP.fonts.map(([k, label, font]) => (
-                    <button key={k} type="button" onClick={() => set({ font: k })} aria-pressed={d.font === k} style={{ ...s.pill, ...(d.font === k ? s.pillOn : {}), font: font.replace('{px}', 16), padding: '6px 14px' }}>{d.name || label}</button>
+                  {GIFT_WRAP.fonts.filter(([, , f]) => f).map(([k, label, font]) => (
+                    <button key={k} type="button" onClick={() => set({ font: k })} aria-pressed={typesetFont(d.font)[0] === k} title={label} style={{ ...s.pill, ...(typesetFont(d.font)[0] === k ? s.pillOn : {}), font: font.replace('{px}', 16), padding: '6px 14px' }}>{d.name || label}</button>
                   ))}
                 </div>
               </div>

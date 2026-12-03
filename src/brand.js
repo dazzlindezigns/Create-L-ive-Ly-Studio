@@ -100,11 +100,19 @@ export const GIFT_WRAP = {
   printDpi: 150,
   scales: [['small', 'Small', 6], ['medium', 'Medium', 9], ['large', 'Large', 12]],
   // Our exact lettering for the name/message, bold and outlined like her samples (all loaded in index.html).
+  // Lettering styles for the name: [key, label, canvas font (our exact lettering), how the design assistant draws it].
+  // 'auto' = match the design (the description decides; our lettering falls back to the first real font).
   fonts: [
-    ['bubbly', 'Bubbly', '600 {px}px "Fredoka", sans-serif'],
-    ['bold', 'Bold', '800 {px}px "Montserrat", Arial, sans-serif'],
-    ['script', 'Script', '700 {px}px "Dancing Script", cursive'],
-    ['classic', 'Classic', '600 {px}px "Playfair Display", Georgia, serif'],
+    ['auto', 'Match my design', '', 'in lettering that matches the design\'s style (if the description names a lettering style, use that)'],
+    ['bubbly', 'Bubbly', '600 {px}px "Fredoka", sans-serif', 'in puffy, rounded bubble letters with a thick outline'],
+    ['bold', 'Bold block', '800 {px}px "Montserrat", Arial, sans-serif', 'in bold, clean block capitals with a thick outline'],
+    ['script', 'Script', '700 {px}px "Dancing Script", cursive', 'in flowing, connected handwritten script'],
+    ['elegant', 'Elegant', '400 {px}px "Great Vibes", cursive', 'in elegant, fancy calligraphy script with graceful swashes'],
+    ['retro', 'Retro', '400 {px}px "Pacifico", cursive', 'in retro, bouncy brush-script lettering like a 1950s sign'],
+    ['classic', 'Classic', '600 {px}px "Playfair Display", Georgia, serif', 'in classic, refined serif capitals'],
+    ['varsity', 'Varsity', '400 {px}px "Graduate", serif', 'in varsity / college-jersey block lettering with a double outline'],
+    ['marker', 'Marker', '400 {px}px "Permanent Marker", cursive', 'in hand-drawn marker lettering, like it was written with a thick marker'],
+    ['comic', 'Comic', '400 {px}px "Bangers", cursive', 'in bold, slanted comic-book lettering'],
   ],
   // Starting designs (style inspiration for the design assistant). Defaults until she edits them in
   // Shop → Gift wrap (settings.gift_wrap.samples).

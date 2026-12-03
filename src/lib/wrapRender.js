@@ -5,7 +5,7 @@
 //             sheet), repeated down the length only when the paper is longer than the art (2 × 6 ft);
 //   'tile'  — her name-free print tile, a square repeated every `scale` inches.
 import { COLORS, GIFT_WRAP } from '../brand.js'
-import { scaleInches, sizeOf } from './giftWrap.js'
+import { scaleInches, sizeOf, typesetFont } from './giftWrap.js'
 
 export const bgHex = (name) => GIFT_WRAP.backgrounds.find(([n]) => n === name)?.[1] || '#FFFFFF'
 const isDark = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 140 }
@@ -27,7 +27,7 @@ export async function loadDesignImages(d) {
 }
 
 export async function loadFonts() {
-  try { await Promise.all(GIFT_WRAP.fonts.map(([, , f]) => document.fonts?.load(f.replace('{px}', 40)))) } catch { /* system fallback */ }
+  try { await Promise.all(GIFT_WRAP.fonts.filter(([, , f]) => f).map(([, , f]) => document.fonts?.load(f.replace('{px}', 40)))) } catch { /* system fallback */ }
 }
 
 const cover = (g, img, x, y, w, h) => {
@@ -58,7 +58,7 @@ export function drawTile(d, imgs, W) {
 
   const typeset = d.name && (!imgs.art || d.nameMode === 'typeset')
   if (typeset) {
-    const font = (GIFT_WRAP.fonts.find(([k]) => k === d.font) || GIFT_WRAP.fonts[0])[2]
+    const font = typesetFont(d.font)[2]
     const fill = d.ink && d.ink !== 'auto' ? bgHex(d.ink) : !imgs.art && isDark(bg) ? '#FFFFFF' : COLORS.secondary
     const outline = isDark(fill) ? '#FFFFFF' : COLORS.dark
     // Names sit in ~9 in wide cells (two per cell, staggered rows ~2.25 in apart), so the lettering is the

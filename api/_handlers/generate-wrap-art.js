@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import { db, requireMethod, HttpError, APP_URL } from '../_lib/core.js'
 import { GIFT_WRAP } from '../../src/brand.js'
-import { wrapSettings, nameLabel, PHOTO_STYLES, withoutNamePlaceholder } from '../../src/lib/giftWrap.js'
+import { wrapSettings, nameLabel, PHOTO_STYLES, withoutNamePlaceholder, letteringFor } from '../../src/lib/giftWrap.js'
 import { storageUrlsOnly } from '../_lib/validate.js'
 import { generateWrapImage, hasWrapEngine } from '../_lib/wrapImage.js'
 import { storeWrapArt } from '../_lib/wrapFiles.js'
@@ -48,6 +48,7 @@ export default async function handler(req, res) {
   if (mode === 'photo' && !photo) throw new HttpError(400, 'Add their photo first')
   if (mode === 'photo' && !themes.length && !description) throw new HttpError(400, 'Pick a theme for the design')
   if (mode === 'describe' && description.length < 8) throw new HttpError(400, 'Describe your design — the more detail, the better')
+  const lettering = letteringFor(b.font) // how the name is drawn ('auto' = match the design)
   const background = GIFT_WRAP.backgrounds.find(([n]) => n === b.background)?.[0] || ''
 
   // Limits: a few designs per visitor per hour/day, and a daily total for the whole site.
@@ -80,7 +81,7 @@ export default async function handler(req, res) {
   if (photo && !hasPhoto) throw new HttpError(400, 'That photo couldn’t be loaded — please upload it again')
   // The must-follow rules every design gets, whatever the mode.
   const nameRule = label
-    ? `The name must read exactly "${label}" — spelled letter for letter — in cute, rounded, highly legible lettering, repeated throughout the design. Don't add any other words unless the description asks for them.`
+    ? `The name must read exactly "${label}" — spelled letter for letter — ${lettering[3]}, highly legible, repeated throughout the design. Don't add any other words unless the description asks for them.`
     : 'Do not include any names. No words, letters or numbers unless the description asks for them.'
   const rules = [
     'MUST-FOLLOW RULES (these win over anything above):',
@@ -105,7 +106,7 @@ export default async function handler(req, res) {
         : 'Feature the person from the attached photo as stylish illustrated cartoon characters: keep their skin tone, face shape, hair style and hair color recognizable, and show them several times in different poses and theme-appropriate outfits. No frames or circles around them.',
     ].filter(Boolean).join(' ')
   } else {
-    brief = `Recreate the attached wrapping paper design as one full-bleed portrait sheet — the same characters, outfits, clipart, colors, background, density and art style, as closely as possible. ${label ? `The only change: every name or word in it becomes "${label}" in the same lettering style.` : 'The only change: remove every name, word, letter and number from it.'}`
+    brief = `Recreate the attached wrapping paper design as one full-bleed portrait sheet — the same characters, outfits, clipart, colors, background, density and art style, as closely as possible. ${label ? `The only change: every name or word in it becomes "${label}" ${lettering[0] === 'auto' ? 'in the same lettering style' : lettering[3]}.` : 'The only change: remove every name, word, letter and number from it.'}`
   }
   let out
   try {
@@ -122,9 +123,10 @@ export default async function handler(req, res) {
   let stored
   try { stored = await storeWrapArt(supabase, out.buf, out.mime) } catch (e) { console.error('wrap art store failed:', e.message); throw new HttpError(500, 'Your design couldn’t be saved — please try again') }
   const url = stored.preview
-  const summary = sample ? `Her design: ${sample.name}` : [themes.join(', '), description.slice(0, 1000)].filter(Boolean).join(' — ') || 'From their photo'
+  const summary = (sample ? `Her design: ${sample.name}` : [themes.join(', '), description.slice(0, 1000)].filter(Boolean).join(' — ') || 'From their photo')
+    + (label && lettering[0] !== 'auto' ? ` · ${lettering[1]} lettering` : '')
   const { data: row, error } = await supabase.from('wrap_designs')
     .insert({ image_url: url, file_path: stored.file, prompt: summary, ip_hash: ipHash, name: label || null, photo_url: photo, photo_style: photo ? photoStyle : null }).select('id').single()
   if (error) throw new HttpError(500, /name|photo|file_path/.test(error.message) ? 'The design assistant is being set up — please try again soon' : error.message)
-  return res.status(200).json({ id: row.id, url, prompt: summary, name: label, photo, photoStyle: photo ? photoStyle : null })
+  return res.status(200).json({ id: row.id, url, prompt: summary, name: label, font: lettering[0], photo, photoStyle: photo ? photoStyle : null })
 }
