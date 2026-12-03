@@ -199,7 +199,7 @@ function Builder({ d, set, wrap, settings }) {
       const r = await api('generate-wrap-art', { body: {
         mode: d.path, sample: d.sample || null, prompt: d.path === 'style' ? '' : prompt, themes: d.path === 'photo' ? d.themes : [],
         background: d.path === 'style' || (d.path === 'describe' && !descBg) ? null : d.background, photo: d.path === 'photo' ? d.photo : null, photoStyle: d.photoStyle,
-        name: d.name, age: d.age, nameMode: 'art', font: d.path === 'describe' ? 'auto' : d.font, // their description decides the lettering
+        name: d.name, age: d.age, nameMode: 'art', font: d.font, // 'auto' = any style (on Describe, their description decides)
       } })
       const v = { ...r, path: d.path }
       setVersions(list => [v, ...list].slice(0, MAX_VERSIONS * 3))
@@ -208,7 +208,7 @@ function Builder({ d, set, wrap, settings }) {
   }
   const pick = (v) => { set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art', layout: 'sheet' }); setArtFont(v.font || 'auto') }
   const nameChanged = d.art && d.artId && d.nameMode === 'art' && nameLabel(design) !== (d.artName || '')
-  const fontChanged = !nameChanged && d.path !== 'describe' && d.art && d.artId && d.nameMode === 'art' && d.artName && artFont !== d.font
+  const fontChanged = !nameChanged && d.art && d.artId && d.nameMode === 'art' && d.artName && artFont !== d.font
   const toggleTheme = (t) => set({ themes: d.themes?.includes(t) ? d.themes.filter(x => x !== t) : [...(d.themes || []), t].slice(0, 6) })
 
   const onPhoto = async (e) => {
@@ -260,16 +260,16 @@ function Builder({ d, set, wrap, settings }) {
       <Field label="Age (optional)" style={{ maxWidth: 120 }}>
         <Input value={d.age} maxLength={10} onChange={e => set({ age: e.target.value })} placeholder="e.g. 5" />
       </Field>
-      {(d.name.trim() || d.age.trim()) && d.path !== 'describe' && !(d.path === 'style' && sample?.print) && (
+      {(d.name.trim() || d.age.trim()) && !(d.path === 'style' && sample?.print) && (
         <div style={{ width: '100%' }}>
           <div style={ui.label}>Lettering style</div>
           <div style={s.pills}>
             {GIFT_WRAP.fonts.map(([k, label, font]) => (
               <button key={k} type="button" onClick={() => set({ font: k })} aria-pressed={d.font === k} title={label}
-                style={{ ...s.pill, ...(d.font === k ? s.pillOn : {}), ...(font ? { font: font.replace('{px}', 17), padding: '6px 14px' } : {}) }}>{font ? (d.name.trim() || label) : label}</button>
+                style={{ ...s.pill, ...(d.font === k ? s.pillOn : {}), ...(font ? { font: font.replace('{px}', 17), padding: '6px 14px' } : {}) }}>{font ? (d.name.trim() || label) : d.path === 'describe' ? 'Any style (from my description)' : label}</button>
             ))}
           </div>
-          <div style={{ ...ui.hint, marginTop: 4 }}>{d.font === 'auto' ? 'The lettering will match the style of your design.' : `The name is drawn in ${letteringFor(d.font)[1].toLowerCase()} lettering, like the button above.`}</div>
+          <div style={{ ...ui.hint, marginTop: 4 }}>{d.font === 'auto' ? (d.path === 'describe' ? 'Any lettering style — describe it above if you have one in mind, or pick one here.' : 'The lettering will match the style of your design.') : `The name is drawn in ${letteringFor(d.font)[1].toLowerCase()} lettering, like the button above.`}</div>
         </div>
       )}
     </div>
