@@ -5,7 +5,6 @@ import { fmt } from '../lib/money'
 import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
 import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES, letteringFor, typesetFont } from '../lib/giftWrap'
 import { drawTile, drawSheet, loadDesignImages, loadFonts, tileInches } from '../lib/wrapRender'
-import { drawGiftScene } from '../lib/wrapScene'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal } from '../components/ui'
 
@@ -153,6 +152,16 @@ function Builder({ d, set, wrap, settings }) {
   const [versions, setVersions] = useState([]) // design assistant results: [{ id, url, prompt, name, path }]
   const [making, setMaking] = useState(false)
   const [artFont, setArtFont] = useState('auto') // lettering style the chosen version was drawn in
+  // "On a gift" photos from the design assistant, one per design (made once, then reused): { [artId]: { status, url, error } }
+  const [mockups, setMockups] = useState({})
+  const asked = useRef(new Set())
+  const askMockup = async (id) => {
+    if (!id || asked.current.has(id)) return
+    asked.current.add(id)
+    setMockups(m => ({ ...m, [id]: { status: 'loading' } }))
+    try { const r = await api('generate-wrap-mockup', { body: { id } }); setMockups(m => ({ ...m, [id]: { status: 'done', url: r.url } })) }
+    catch (err) { asked.current.delete(id); setMockups(m => ({ ...m, [id]: { status: 'error', error: err.message } })) }
+  }
   const [showTip, setShowTip] = useState(false)
   const [descBg, setDescBg] = useState(false) // describe path: false = their description decides the colors
   const [previewOpen, setPreviewOpen] = useState(false) // phones: the preview opens in a sheet instead of covering the form
@@ -207,7 +216,7 @@ function Builder({ d, set, wrap, settings }) {
       pick(v)
     } catch (err) { setError(err.message) } finally { setMaking(false) }
   }
-  const pick = (v) => { set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art', layout: 'sheet' }); setArtFont(v.font || 'auto') }
+  const pick = (v) => { set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art', layout: 'sheet' }); setArtFont(v.font || 'auto'); askMockup(v.id) }
   const nameChanged = d.art && d.artId && d.nameMode === 'art' && nameLabel(design) !== (d.artName || '')
   const fontChanged = !nameChanged && d.art && d.artId && d.nameMode === 'art' && d.artName && artFont !== d.font
   const toggleTheme = (t) => set({ themes: d.themes?.includes(t) ? d.themes.filter(x => x !== t) : [...(d.themes || []), t].slice(0, 6) })
@@ -317,7 +326,7 @@ function Builder({ d, set, wrap, settings }) {
   return (
     <div className="wrap-cols no-save" ref={colsRef} onContextMenu={e => { if (e.target.tagName === 'IMG' || e.target.tagName === 'CANVAS') noSave(e) }}>
       <div className="wrap-preview">
-        <WrapPreview d={design} />
+        <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} />
       </div>
 
       <form onSubmit={checkout} style={{ ...ui.card, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
@@ -544,7 +553,7 @@ function Builder({ d, set, wrap, settings }) {
       {inView && <button type="button" className="hide-desktop" onClick={() => setPreviewOpen(true)} style={s.previewFab}>👀 See preview</button>}
       {previewOpen && (
         <Modal title="Your preview" onClose={() => setPreviewOpen(false)}>
-          <WrapPreview d={design} />
+          <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} />
         </Modal>
       )}
     </div>
@@ -565,9 +574,12 @@ const Line = ({ k, v }) => <div style={s.line}><span>{k}</span><span>{v}</span><
 // Live preview, drawn from the recipe by the same code as her print file: a product-photo style gift scene
 // (src/lib/wrapScene.js — the box and roll wrapped in the exact pattern at real size),
 // the exact full sheet, and a close-up at the pattern's real scale.
-function WrapPreview({ d }) {
-  const [view, setView] = useState('gift')
-  const [pics, setPics] = useState({ gift: null, sheet: null, close: null })
+function WrapPreview({ d, mockup, onRetry }) {
+  const [tab, setView] = useState('gift')
+  // "On a gift" is a styled photo the design assistant makes of its own designs; otherwise start on the exact sheet.
+  const hasGift = !!d.artId
+  const view = tab === 'gift' && !hasGift ? 'sheet' : tab
+  const [pics, setPics] = useState({ sheet: null, close: null })
   const [loadErr, setLoadErr] = useState('')
   const size = sizeOf(d.size) || GIFT_WRAP.sizes[0]
   const tileIn = pics.tileIn || scaleInches(d.scale)
@@ -584,8 +596,7 @@ function WrapPreview({ d }) {
         const close = document.createElement('canvas'); close.width = close.height = 720
         const tw = tileInches(d, imgs)[0]
         const cg = close.getContext('2d'); cg.fillStyle = cg.createPattern(drawTile(d, imgs, Math.round(tw * 60)), 'repeat'); cg.fillRect(0, 0, 720, 720)
-        const giftTile = drawTile(d, imgs, Math.min(2400, Math.round(tw * 60)))
-        setPics({ tileIn: tw, gift: drawGiftScene({ tile: giftTile, tileIn: tw }).toDataURL('image/jpeg', 0.88), sheet: drawSheet(d, imgs, sheetDpi).toDataURL('image/jpeg', 0.88), close: close.toDataURL('image/jpeg', 0.9) })
+        setPics({ tileIn: tw, sheet: drawSheet(d, imgs, sheetDpi).toDataURL('image/jpeg', 0.88), close: close.toDataURL('image/jpeg', 0.9) })
         setLoadErr('')
       } catch (e) { if (!cancelled) setLoadErr(e.message) }
     }, 250)
@@ -598,19 +609,34 @@ function WrapPreview({ d }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <div style={ui.eyebrow}>Your preview</div>
         <div style={s.tabs} role="tablist">
-          {[['gift', 'On a gift'], ['sheet', 'Full sheet'], ['close', 'Close-up']].map(([k, label]) => (
+          {[...(hasGift ? [['gift', 'On a gift']] : []), ['sheet', 'Full sheet'], ['close', 'Close-up']].map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} style={{ ...s.tab, ...(view === k ? s.tabOn : {}) }}>{label}</button>
           ))}
         </div>
       </div>
-      {view === 'gift' && (pics.gift
-        ? <img src={pics.gift} alt="Your gift wrap on a wrapped gift box, with a roll of the paper" style={s.giftPic} />
-        : <div style={{ ...s.giftPic, aspectRatio: '4 / 3', background: 'var(--card2)' }} />)}
+      {view === 'gift' && (mockup?.status === 'done'
+        ? <img src={mockup.url} alt="Your design on a wrapped gift, with a roll of the paper" style={s.giftPic} />
+        : (
+          <div style={{ ...s.giftPic, aspectRatio: '3 / 2', background: 'var(--card2)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 20, textAlign: 'center' }}>
+            {mockup?.status === 'error' ? (
+              <>
+                <div style={ui.muted}>{mockup.error}</div>
+                <Button small variant="ghost" onClick={onRetry}>Try the gift photo again</Button>
+              </>
+            ) : (
+              <>
+                <div style={s.spinner} aria-hidden="true" />
+                <div style={{ fontWeight: 700 }}>Wrapping your gift…</div>
+                <div style={ui.hint}>Making a photo of your design on a gift — about a minute. Meanwhile, check “Full sheet”.</div>
+              </>
+            )}
+          </div>
+        ))}
       {view === 'sheet' && pics.sheet && <img src={pics.sheet} alt={`${size.label} sheet — exact print preview`} style={{ ...s.sheet, aspectRatio: `${size.inches[0]} / ${size.inches[1]}`, maxHeight: 520, width: 'auto', maxWidth: '100%', margin: '0 auto', display: 'block' }} />}
       {view === 'close' && pics.close && <img src={pics.close} alt="Close-up of the pattern (12 × 12 in)" style={{ ...s.sheet, aspectRatio: '1' }} />}
       {loadErr && <div style={ui.error}>{loadErr}</div>}
       <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
-        {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up{d.layout === 'sheet' && d.art ? ' — at real size' : <> — the pattern repeats every <strong>{tileIn} in</strong></>}.</> : <>Wrapped on a 12 × 8 × 6 in gift box.</>}{d.art && <> The “PREVIEW” watermark protects your design and isn’t printed.</>}
+        {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up{d.layout === 'sheet' && d.art ? ' — at real size' : <> — the pattern repeats every <strong>{tileIn} in</strong></>}.</> : <>A styled photo of your design on a gift — “Full sheet” shows exactly what prints.</>}{d.art && view !== 'gift' && <> The “PREVIEW” watermark protects your design and isn’t printed.</>}
         {!d.art && !d.name && ' Create your design to see it here.'}
       </div>
     </div>
@@ -619,6 +645,7 @@ function WrapPreview({ d }) {
 
 const s = {
   giftPic: { width: '100%', display: 'block', borderRadius: 12, boxShadow: '0 10px 30px rgba(53,44,48,0.12)' },
+  spinner: { width: 34, height: 34, borderRadius: '50%', border: '3px solid var(--border)', borderTopColor: 'var(--primary)', animation: 'spin 0.9s linear infinite' },
   notice: { background: 'var(--dark)', color: '#fff', textAlign: 'center', fontSize: 12.5, fontWeight: 700, letterSpacing: '0.04em', padding: '9px 16px' },
   cover: { width: '100%', height: 'auto', display: 'block', borderRadius: 22, boxShadow: '0 18px 44px rgba(148,82,103,0.18)', border: '1px solid var(--border)' },
   newPill: { display: 'inline-block', background: 'var(--primary)', color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', padding: '4px 10px', borderRadius: 50 },

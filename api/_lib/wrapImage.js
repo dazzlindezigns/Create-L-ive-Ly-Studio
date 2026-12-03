@@ -40,9 +40,10 @@ const withTimeout = async (ms, fn) => {
   } finally { clearTimeout(t) }
 }
 
-async function openai({ prompt, images, deadline }) {
+async function openai({ prompt, images, deadline, shape = 'portrait', quality: q }) {
   const key = process.env.OPENAI_API_KEY
-  const quality = ['low', 'medium', 'high'].includes(process.env.OPENAI_IMAGE_QUALITY) ? process.env.OPENAI_IMAGE_QUALITY : 'high'
+  const quality = q || (['low', 'medium', 'high'].includes(process.env.OPENAI_IMAGE_QUALITY) ? process.env.OPENAI_IMAGE_QUALITY : 'high')
+  const size = shape === 'landscape' ? '1536x1024' : '1024x1536'
   // Attached pictures are referred to by their order ("the first attached image is …").
   const ord = ['first', 'second', 'third', 'fourth']
   const full = images.length
@@ -57,7 +58,7 @@ async function openai({ prompt, images, deadline }) {
         const form = new FormData()
         form.append('model', model)
         form.append('prompt', full)
-        form.append('size', '1024x1536')
+        form.append('size', size)
         form.append('quality', quality)
         form.append('n', '1')
         images.forEach((im, i) => form.append('image[]', new Blob([im.buf], { type: im.mime }), `image-${i}.${im.mime === 'image/png' ? 'png' : im.mime === 'image/webp' ? 'webp' : 'jpg'}`))
@@ -66,7 +67,7 @@ async function openai({ prompt, images, deadline }) {
         resp = await fetch('https://api.openai.com/v1/images/generations', {
           method: 'POST', signal,
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, prompt: full, size: '1024x1536', quality, n: 1 }),
+          body: JSON.stringify({ model, prompt: full, size, quality, n: 1 }),
         })
       }
       return { status: resp.status, json: await resp.json().catch(() => ({})) }
@@ -80,7 +81,7 @@ async function openai({ prompt, images, deadline }) {
   throw new EngineError(502, 'no usable image model')
 }
 
-async function gemini({ prompt, images, deadline }) {
+async function gemini({ prompt, images, deadline, shape = 'portrait' }) {
   const key = process.env.GEMINI_API_KEY
   const models = process.env.GEMINI_IMAGE_MODEL ? [process.env.GEMINI_IMAGE_MODEL, 'gemini-2.5-flash-image'] : ['gemini-3-pro-image-preview', 'gemini-2.5-flash-image']
   const size = process.env.GEMINI_IMAGE_SIZE || '2K'
@@ -95,7 +96,7 @@ async function gemini({ prompt, images, deadline }) {
       const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST', signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '2:3', ...(model.startsWith('gemini-2') ? {} : { imageSize: size }) } } }),
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: shape === 'landscape' ? '3:2' : '2:3', ...(model.startsWith('gemini-2') ? {} : { imageSize: size }) } } }),
       })
       return { status: resp.status, json: await resp.json().catch(() => ({})) }
     })
@@ -113,13 +114,14 @@ async function gemini({ prompt, images, deadline }) {
 
 export const hasWrapEngine = () => !!(process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY)
 
-export async function generateWrapImage({ prompt, images = [], budgetMs }) {
+// shape: 'portrait' (2:3 designs) or 'landscape' (3:2 gift photos); quality overrides OPENAI_IMAGE_QUALITY.
+export async function generateWrapImage({ prompt, images = [], budgetMs, shape, quality }) {
   const deadline = Date.now() + budgetMs
   const order = [process.env.OPENAI_API_KEY && 'openai', process.env.GEMINI_API_KEY && 'gemini'].filter(Boolean)
   if (process.env.WRAP_DESIGN_ENGINE === 'gemini') order.reverse()
   let err = new EngineError(503, 'no engine')
   for (const name of order) {
-    try { return await (name === 'openai' ? openai : gemini)({ prompt, images, deadline }) } catch (e) {
+    try { return await (name === 'openai' ? openai : gemini)({ prompt, images, deadline, shape, quality }) } catch (e) {
       err = e
       console.error(`wrap design engine ${name} failed:`, e.status, e.message)
       if (e.status === 504) break // out of time: don't start another engine
