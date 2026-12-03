@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useId } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { api, uploadFile } from '../lib/api'
 import { fmt } from '../lib/money'
 import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
 import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES, letteringFor, typesetFont } from '../lib/giftWrap'
-import { drawTile, drawSheet, loadDesignImages, loadFonts, bgHex, tileInches } from '../lib/wrapRender'
+import { drawTile, drawSheet, loadDesignImages, loadFonts, tileInches } from '../lib/wrapRender'
+import { drawGiftScene } from '../lib/wrapScene'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal } from '../components/ui'
 
@@ -561,12 +562,12 @@ const Step = ({ n, title, optional, children }) => (
 )
 const Line = ({ k, v }) => <div style={s.line}><span>{k}</span><span>{v}</span></div>
 
-// Live preview, drawn from the recipe by the same code as her print file: a lit 3D gift box wrapped in it,
+// Live preview, drawn from the recipe by the same code as her print file: a product-photo style gift scene
+// (src/lib/wrapScene.js — the box and roll wrapped in the exact pattern at real size),
 // the exact full sheet, and a close-up at the pattern's real scale.
 function WrapPreview({ d }) {
   const [view, setView] = useState('gift')
-  const satin = `satin-${useId().replace(/:/g, '')}` // each preview (page + phone sheet) needs its own gradient id
-  const [pics, setPics] = useState({ tile: null, sheet: null, close: null })
+  const [pics, setPics] = useState({ gift: null, sheet: null, close: null })
   const [loadErr, setLoadErr] = useState('')
   const size = sizeOf(d.size) || GIFT_WRAP.sizes[0]
   const tileIn = pics.tileIn || scaleInches(d.scale)
@@ -583,16 +584,14 @@ function WrapPreview({ d }) {
         const close = document.createElement('canvas'); close.width = close.height = 720
         const tw = tileInches(d, imgs)[0]
         const cg = close.getContext('2d'); cg.fillStyle = cg.createPattern(drawTile(d, imgs, Math.round(tw * 60)), 'repeat'); cg.fillRect(0, 0, 720, 720)
-        setPics({ tileIn: tw, tile: drawTile(d, imgs, 900).toDataURL('image/jpeg', 0.9), sheet: drawSheet(d, imgs, sheetDpi).toDataURL('image/jpeg', 0.88), close: close.toDataURL('image/jpeg', 0.9) })
+        const giftTile = drawTile(d, imgs, Math.min(2400, Math.round(tw * 60)))
+        setPics({ tileIn: tw, gift: drawGiftScene({ tile: giftTile, tileIn: tw }).toDataURL('image/jpeg', 0.88), sheet: drawSheet(d, imgs, sheetDpi).toDataURL('image/jpeg', 0.88), close: close.toDataURL('image/jpeg', 0.9) })
         setLoadErr('')
       } catch (e) { if (!cancelled) setLoadErr(e.message) }
     }, 250)
     return () => { cancelled = true; clearTimeout(t) }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The box is drawn as 12 × 8 × 6 inches, so the pattern sits on it at its real size.
-  const BOX = { w: 12, d: 8, h: 6 }
-  const face = (inches) => ({ backgroundImage: pics.tile ? `url("${pics.tile}")` : 'none', backgroundColor: bgHex(d.background), backgroundSize: `${(tileIn / inches) * 100}% auto`, backgroundRepeat: 'repeat' })
 
   return (
     <div className="no-save" style={ui.card} onContextMenu={noSave} onDragStart={noSave}>
@@ -604,28 +603,9 @@ function WrapPreview({ d }) {
           ))}
         </div>
       </div>
-      {view === 'gift' && (
-        <div style={s.stage}>
-          <div className="wrap-scene" style={s.scene}>
-            <div style={s.cube}>
-              <div style={{ ...s.faceFront, ...face(BOX.w) }}><div style={s.shadeFront} /><div style={s.ribbonV} /></div>
-              <div style={{ ...s.faceSide, ...face(BOX.d) }}><div style={s.shadeSide} /><div style={{ ...s.ribbonV, width: '15%', left: '42.5%' }} /></div>
-              <div style={{ ...s.faceTop, ...face(BOX.w) }}><div style={s.shadeTop} /><div style={s.ribbonV} /><div style={s.ribbonH} /></div>
-            </div>
-            <svg viewBox="0 0 160 90" aria-hidden="true" style={s.bow}>
-              <defs>
-                <linearGradient id={satin} x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor="#F6E3A6" /><stop offset="0.45" stopColor="#D9AF4E" /><stop offset="0.7" stopColor="#F3D98B" /><stop offset="1" stopColor="#B98B2F" /></linearGradient>
-              </defs>
-              <path d="M80 58 C55 10 8 6 10 38 C12 62 52 64 80 58Z" fill={`url(#${satin})`} stroke="#B98B2F" strokeWidth="1.5" />
-              <path d="M80 58 C105 10 152 6 150 38 C148 62 108 64 80 58Z" fill={`url(#${satin})`} stroke="#B98B2F" strokeWidth="1.5" />
-              <path d="M74 60 L58 88 L70 84 L76 90 L80 62Z" fill={`url(#${satin})`} />
-              <path d="M86 60 L102 88 L90 84 L84 90 L80 62Z" fill={`url(#${satin})`} />
-              <ellipse cx="80" cy="57" rx="12" ry="10" fill={`url(#${satin})`} stroke="#B98B2F" strokeWidth="1.5" />
-            </svg>
-            <div style={s.floorShadow} />
-          </div>
-        </div>
-      )}
+      {view === 'gift' && (pics.gift
+        ? <img src={pics.gift} alt="Your gift wrap on a wrapped gift box, with a roll of the paper" style={s.giftPic} />
+        : <div style={{ ...s.giftPic, aspectRatio: '4 / 3', background: 'var(--card2)' }} />)}
       {view === 'sheet' && pics.sheet && <img src={pics.sheet} alt={`${size.label} sheet — exact print preview`} style={{ ...s.sheet, aspectRatio: `${size.inches[0]} / ${size.inches[1]}`, maxHeight: 520, width: 'auto', maxWidth: '100%', margin: '0 auto', display: 'block' }} />}
       {view === 'close' && pics.close && <img src={pics.close} alt="Close-up of the pattern (12 × 12 in)" style={{ ...s.sheet, aspectRatio: '1' }} />}
       {loadErr && <div style={ui.error}>{loadErr}</div>}
@@ -638,6 +618,7 @@ function WrapPreview({ d }) {
 }
 
 const s = {
+  giftPic: { width: '100%', display: 'block', borderRadius: 12, boxShadow: '0 10px 30px rgba(53,44,48,0.12)' },
   notice: { background: 'var(--dark)', color: '#fff', textAlign: 'center', fontSize: 12.5, fontWeight: 700, letterSpacing: '0.04em', padding: '9px 16px' },
   cover: { width: '100%', height: 'auto', display: 'block', borderRadius: 22, boxShadow: '0 18px 44px rgba(148,82,103,0.18)', border: '1px solid var(--border)' },
   newPill: { display: 'inline-block', background: 'var(--primary)', color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', padding: '4px 10px', borderRadius: 50 },
@@ -688,17 +669,4 @@ const s = {
   cta: { ...ui.card, textAlign: 'center', background: 'var(--card2)', padding: '32px 20px' },
 
   // 3D gift box: 240 × 160 × 120 px faces (12 × 8 × 6 in), lit from the top left.
-  stage: { position: 'relative', background: 'radial-gradient(120% 90% at 30% 0%, #fff 0%, var(--card2) 70%)', borderRadius: 16, padding: '70px 10px 40px', display: 'flex', justifyContent: 'center', overflow: 'hidden' },
-  scene: { position: 'relative', width: 300, height: 250, perspective: 1100 },
-  cube: { position: 'absolute', left: 30, top: 70, width: 240, height: 120, transformStyle: 'preserve-3d', transform: 'rotateX(-24deg) rotateY(-34deg)' },
-  faceFront: { position: 'absolute', width: 240, height: 120, transform: 'translateZ(80px)', overflow: 'hidden' },
-  faceSide: { position: 'absolute', width: 160, height: 120, left: 40, transform: 'rotateY(90deg) translateZ(120px)', overflow: 'hidden' },
-  faceTop: { position: 'absolute', width: 240, height: 160, top: -20, transform: 'rotateX(90deg) translateZ(60px)', overflow: 'hidden' },
-  shadeFront: { position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(255,255,255,0.10), rgba(0,0,0,0.10)), linear-gradient(100deg, rgba(255,255,255,0.18) 0%, transparent 35%)' },
-  shadeSide: { position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(0,0,0,0.20), rgba(0,0,0,0.32))' },
-  shadeTop: { position: 'absolute', inset: 0, background: 'linear-gradient(160deg, rgba(255,255,255,0.32), rgba(255,255,255,0.05) 60%, rgba(0,0,0,0.05))' },
-  ribbonV: { position: 'absolute', top: 0, bottom: 0, left: '45%', width: '10%', background: 'linear-gradient(90deg, #B98B2F, #F3D98B 35%, #D9AF4E 60%, #B98B2F)', boxShadow: '0 0 6px rgba(0,0,0,0.25)' },
-  ribbonH: { position: 'absolute', left: 0, right: 0, top: '42.5%', height: '15%', background: 'linear-gradient(180deg, #B98B2F, #F3D98B 35%, #D9AF4E 60%, #B98B2F)', boxShadow: '0 0 6px rgba(0,0,0,0.25)' },
-  bow: { position: 'absolute', left: 92, top: 4, width: 132, height: 'auto', filter: 'drop-shadow(0 6px 6px rgba(0,0,0,0.25))', transform: 'rotate(-6deg)' },
-  floorShadow: { position: 'absolute', left: 30, right: 10, bottom: 6, height: 34, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(53,44,48,0.32), transparent)', zIndex: -1 },
 }
