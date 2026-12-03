@@ -82,7 +82,7 @@ export function WrapPrintSection({ order, flash }) {
       {(order.quantity || 1) > 1 && <div style={{ ...ui.hint, marginTop: 8 }}>Print <strong>{order.quantity}</strong> copies of this file.</div>}
       {sharp != null && (
         <div style={{ ...ui.hint, marginTop: 8, color: sharp < 100 ? 'var(--warning)' : undefined, fontWeight: sharp < 100 ? 700 : undefined }}>
-          Design sharpness: about <strong>{sharp} dpi</strong> at print size{sharp < 100 ? ' — may look soft up close. Bigger designs come from a higher image size setting (see setup notes).' : sharp < 150 ? ' — good for wrapping paper.' : ' — crisp.'}
+          Design sharpness: about <strong>{sharp} dpi</strong> at print size{sharp < 100 ? ' — may look soft up close; upscale it in your print software if you want it crisper.' : sharp < 150 ? ' — good for wrapping paper.' : ' — crisp.'}
         </div>
       )}
       <div style={{ ...ui.hint, marginTop: 8 }}>Best downloaded on a computer — the full sheet is a large image. If a phone can’t hold it, a lower-resolution file is saved instead.</div>
