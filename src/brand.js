@@ -103,7 +103,7 @@ export const GIFT_WRAP = {
   // Lettering styles for the name: [key, label, canvas font (our exact lettering), how the design assistant draws it].
   // 'auto' = match the design (the description decides; our lettering falls back to the first real font).
   fonts: [
-    ['auto', 'Match my design', '', 'in lettering that matches the design\'s style (if the description names a lettering style, use that)'],
+    ['auto', 'Match my design', '', 'in whatever lettering style best fits the design — any style at all; if the description describes the lettering, follow it exactly'],
     ['bubbly', 'Bubbly', '600 {px}px "Fredoka", sans-serif', 'in puffy, rounded bubble letters with a thick outline'],
     ['bold', 'Bold block', '800 {px}px "Montserrat", Arial, sans-serif', 'in bold, clean block capitals with a thick outline'],
     ['script', 'Script', '700 {px}px "Dancing Script", cursive', 'in flowing, connected handwritten script'],

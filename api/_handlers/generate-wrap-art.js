@@ -48,7 +48,7 @@ export default async function handler(req, res) {
   if (mode === 'photo' && !photo) throw new HttpError(400, 'Add their photo first')
   if (mode === 'photo' && !themes.length && !description) throw new HttpError(400, 'Pick a theme for the design')
   if (mode === 'describe' && description.length < 8) throw new HttpError(400, 'Describe your design — the more detail, the better')
-  const lettering = letteringFor(b.font) // how the name is drawn ('auto' = match the design)
+  const lettering = letteringFor(mode === 'describe' ? 'auto' : b.font) // how the name is drawn; on 'describe' their description decides ('auto')
   const background = GIFT_WRAP.backgrounds.find(([n]) => n === b.background)?.[0] || ''
 
   // Limits: a few designs per visitor per hour/day, and a daily total for the whole site.
