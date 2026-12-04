@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { db, requireMethod, HttpError, APP_URL } from '../_lib/core.js'
+import { db, requireMethod, requireAdmin, HttpError, APP_URL } from '../_lib/core.js'
 import { GIFT_WRAP } from '../../src/brand.js'
 import { wrapSettings, nameLabel, PHOTO_STYLES, withoutNamePlaceholder, letteringFor } from '../../src/lib/giftWrap.js'
 import { storageUrlsOnly } from '../_lib/validate.js'
@@ -18,8 +18,8 @@ import { storeWrapArt } from '../_lib/wrapFiles.js'
 // (api/_lib/wrapFiles.js). wrap_designs keeps both; create-wrap-order only accepts art listed there.
 const MAX_PROMPT = 4000
 const TIME_BUDGET_MS = Number(process.env.WRAP_TIME_BUDGET_MS) > 0 ? Number(process.env.WRAP_TIME_BUDGET_MS) : 270000 // under vercel.json's 300 s
-const PER_HOUR = 6        // per visitor
-const PER_DAY = 15        // per visitor
+const PER_HOUR = 10       // per visitor
+const PER_DAY = 30        // per visitor
 const DAILY_DEFAULT = 150 // whole site (settings.gift_wrap.dailyCap overrides) — keeps the image bill predictable
 
 export default async function handler(req, res) {
@@ -51,7 +51,9 @@ export default async function handler(req, res) {
   const lettering = letteringFor(b.font) // how the name is drawn: a picked style is followed; 'auto' = any style (their description decides)
   const background = GIFT_WRAP.backgrounds.find(([n]) => n === b.background)?.[0] || ''
 
-  // Limits: a few designs per visitor per hour/day, and a daily total for the whole site.
+  // Limits: a few designs per visitor per hour/day, and a daily total for the whole site. A signed-in admin
+  // (her, testing designs) skips them; customers' pages send no session, so they never do.
+  const isAdmin = req.headers.authorization ? await requireAdmin(req).then(() => true, () => false) : false
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim()
   const ipHash = crypto.createHash('sha256').update(`${ip}|${process.env.CRON_SECRET || 'wrap'}`).digest('hex').slice(0, 32)
   const since = (h) => new Date(Date.now() - h * 3600000).toISOString()
@@ -62,9 +64,9 @@ export default async function handler(req, res) {
     if (error) throw new HttpError(500, error.message)
     return n || 0
   }
-  if (await count(1, true) >= PER_HOUR) throw new HttpError(429, 'You’ve made a lot of designs this hour — pick your favorite, or try again a little later')
-  if (await count(24, true) >= PER_DAY) throw new HttpError(429, 'You’ve reached today’s design limit — pick your favorite, or come back tomorrow')
-  if (await count(24, false) >= (Number(raw.dailyCap) > 0 ? Number(raw.dailyCap) : DAILY_DEFAULT)) throw new HttpError(429, 'The design assistant is very busy today — please try again tomorrow')
+  if (!isAdmin && await count(1, true) >= PER_HOUR) throw new HttpError(429, 'You’ve made a lot of designs this hour — pick your favorite, or try again a little later')
+  if (!isAdmin && await count(24, true) >= PER_DAY) throw new HttpError(429, 'You’ve reached today’s design limit — pick your favorite, or come back tomorrow')
+  if (!isAdmin && await count(24, false) >= (Number(raw.dailyCap) > 0 ? Number(raw.dailyCap) : DAILY_DEFAULT)) throw new HttpError(429, 'The design assistant is very busy today — please try again tomorrow')
 
   const images = []
   const attach = async (src, caption) => {

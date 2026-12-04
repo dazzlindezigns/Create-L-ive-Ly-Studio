@@ -179,7 +179,10 @@ function Builder({ d, set, wrap, settings, shop }) {
   }, [])
   const [added, setAdded] = useState('')
   const [cartOpen, setCartOpen] = useState(false)
-  const [error, setError] = useState('')
+  // Errors show right under what caused them: 'make' (Create button), 'photo' (upload) or 'cart' (Add to cart).
+  const [err, setErr] = useState({ msg: '', at: '' })
+  const setError = (msg, at = 'make') => setErr({ msg, at })
+  const errorAt = (at) => err.msg && err.at === at ? <div role="alert" style={{ ...ui.error, marginTop: 8 }}>{err.msg}</div> : null
 
   const design = cleanDesign(d)
   const problem = designProblem(design) || (photo?.status === 'uploading' ? 'Your photo is still uploading…' : null)
@@ -187,9 +190,9 @@ function Builder({ d, set, wrap, settings, shop }) {
   const inCart = shop.hasWrap(design)
   const wrapsInCart = shop.lines.filter(l => l.wrap).length
   const addToCart = () => {
-    if (problem) return setError(problem)
+    if (problem) return setError(problem, 'cart')
     if (inCart) return setAdded('This design is already in your cart — change its rolls there.')
-    if (wrapsInCart >= MAX_CART) return setError(`Up to ${MAX_CART} gift wrap designs per order`)
+    if (wrapsInCart >= MAX_CART) return setError(`Up to ${MAX_CART} gift wrap designs per order`, 'cart')
     shop.addWrap(design); setError('')
     setAdded(`Added “${designTitle(design, wrap.samples)}” to your cart.`)
   }
@@ -219,7 +222,7 @@ function Builder({ d, set, wrap, settings, shop }) {
     if (d.path === 'describe' && prompt.trim().length < 8) return setError('Describe your design — the more detail, the better')
     setMaking(true); setError('')
     try {
-      const r = await api('generate-wrap-art', { body: {
+      const r = await api('generate-wrap-art', { auth: true, body: {
         mode: d.path, sample: d.sample || null, prompt: d.path === 'style' ? '' : prompt, themes: d.path === 'photo' ? d.themes : [],
         background: d.path === 'style' || (d.path === 'describe' && !descBg) ? null : d.background, photo: d.path !== 'style' ? d.photo || null : null, photoStyle: d.photoStyle,
         name: d.name, age: d.age, nameMode: 'art', font: d.font, // 'auto' = any style (on Describe, their description decides)
@@ -238,8 +241,8 @@ function Builder({ d, set, wrap, settings, shop }) {
     const file = e.target.files[0]
     e.target.value = ''
     if (!file) return
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return setError('Please use a JPG, PNG or WEBP photo (iPhone HEIC photos: take a screenshot or export as JPG).')
-    if (file.size > MAX_PHOTO_MB * 1024 * 1024) return setError(`That photo is over ${MAX_PHOTO_MB} MB — please use a smaller one.`)
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return setError('Please use a JPG, PNG or WEBP photo (iPhone HEIC photos: take a screenshot or export as JPG).', 'photo')
+    if (file.size > MAX_PHOTO_MB * 1024 * 1024) return setError(`That photo is over ${MAX_PHOTO_MB} MB — please use a smaller one.`, 'photo')
     setError('')
     const preview = URL.createObjectURL(file)
     const img = new Image()
@@ -253,7 +256,7 @@ function Builder({ d, set, wrap, settings, shop }) {
       set({ photo: url })
     } catch (err) {
       setPhoto(p => p && p.preview === preview ? { ...p, status: 'error' } : p)
-      setError(err.message)
+      setError(err.message, 'photo')
     }
   }
   const removePhoto = () => { setPhoto(null); set({ photo: '' }) }
@@ -274,6 +277,7 @@ function Builder({ d, set, wrap, settings, shop }) {
         </span>
       ) : <span><strong>+ Upload their photo</strong><br /><span style={ui.hint}>A clear, well-lit photo of one person works best</span></span>}
     </label>
+    {errorAt('photo')}
     {photo && <button type="button" onClick={removePhoto} style={{ ...s.linkBtn, marginTop: 8 }}>Remove photo</button>}
     {photo?.small && <div style={s.warn}>This photo is on the small side. A larger original gives the design assistant more detail to work with.</div>}
     {(required || photo) && <div style={{ ...s.choiceGrid, marginTop: 10 }}>
@@ -329,6 +333,7 @@ function Builder({ d, set, wrap, settings, shop }) {
       <Button type="button" block variant="gradient" loading={making} onClick={create} style={{ marginTop: 14 }}>
         {pathVersions.length ? '✨ Make another version' : label}
       </Button>
+      {errorAt('make')}
       {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Creating your design — this can take a minute or two. Please keep this page open…</div>}
       {nameChanged && <div style={s.warn}>You changed the name since this version was made. Tap “Make another version”, or choose “Our exact lettering” below.</div>}
       {fontChanged && <div style={s.warn}>You picked a different lettering style — tap “Make another version” to draw the name that way.</div>}
@@ -513,6 +518,7 @@ function Builder({ d, set, wrap, settings, shop }) {
               {inCart ? '✓ In your cart — view cart' : `🛒 Add to cart${design.quantity > 1 ? ` (${design.quantity} rolls)` : ''}`}
             </Button>
             <div style={{ ...ui.hint, textAlign: 'center' }}>{ready ? 'Add as many designs as you like — and anything from the shop — then check out once.' : problem}</div>
+            {errorAt('cart')}
             {added && (
               <div style={s.added} role="status">
                 <span>{added}</span>
@@ -549,7 +555,6 @@ function Builder({ d, set, wrap, settings, shop }) {
             {ready && !inCart && <div style={s.warn}>The design you're working on isn't in your cart yet — tap “🛒 Add to cart” above to order it too.</div>}
           </section>
         )}
-        {error && <div style={ui.error}>{error}</div>}
       </div>
 
       {/* Phones: a floating button opens the preview, so it never sits on top of the fields */}
