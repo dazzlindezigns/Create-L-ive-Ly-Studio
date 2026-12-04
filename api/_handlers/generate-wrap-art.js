@@ -18,8 +18,8 @@ import { storeWrapArt } from '../_lib/wrapFiles.js'
 // (api/_lib/wrapFiles.js). wrap_designs keeps both; create-wrap-order only accepts art listed there.
 const MAX_PROMPT = 4000
 const TIME_BUDGET_MS = Number(process.env.WRAP_TIME_BUDGET_MS) > 0 ? Number(process.env.WRAP_TIME_BUDGET_MS) : 270000 // under vercel.json's 300 s
-const PER_HOUR = 10       // per visitor
-const PER_DAY = 30        // per visitor
+const PER_HOUR = 1000     // per visitor — TEMPORARILY lifted (owner placing a real order); put back to 10
+const PER_DAY = 1000      // per visitor — TEMPORARILY lifted; put back to 30
 const DAILY_DEFAULT = 150 // whole site (settings.gift_wrap.dailyCap overrides) — keeps the image bill predictable
 
 export default async function handler(req, res) {
