@@ -17,7 +17,6 @@ const routes = {
   'get-settings':        () => import('./_handlers/get-settings.js'),
   'validate-discount':   () => import('./_handlers/validate-discount.js'),
   'create-shop-order':   () => import('./_handlers/create-shop-order.js'),
-  'create-wrap-order':   () => import('./_handlers/create-wrap-order.js'),
   'generate-wrap-art':   () => import('./_handlers/generate-wrap-art.js'),
   'wrap-tile-preview':   () => import('./_handlers/wrap-tile-preview.js'),
   'generate-wrap-mockup': () => import('./_handlers/generate-wrap-mockup.js'),

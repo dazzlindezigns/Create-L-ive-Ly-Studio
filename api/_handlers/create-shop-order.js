@@ -7,7 +7,8 @@ import { notifyAdmins } from '../_lib/push.js'
 import { cleanAddress } from '../_lib/validate.js'
 import { fmt, round2 } from '../../src/lib/money.js'
 import { cleanCode } from '../../src/lib/affiliates.js'
-import { PARTNER_PROGRAM } from '../../src/brand.js'
+import { PARTNER_PROGRAM, GIFT_WRAP } from '../../src/brand.js'
+import { wrapSettings } from '../../src/lib/giftWrap.js'
 import { tiersFromSettings, licenseFromSettings, USE_LABEL } from '../../src/lib/cart.js'
 
 export default async function handler(req, res) {
@@ -16,9 +17,15 @@ export default async function handler(req, res) {
   const supabase = db()
 
   const { data: settingsRows } = await supabase.from('settings').select('key, value')
-    .in('key', ['shop_open', 'shop_shipping_fee', 'shop_free_shipping_over', 'stack_save_tiers', 'sticker_bar_tiers', 'business_license'])
+    .in('key', ['shop_open', 'shop_shipping_fee', 'shop_free_shipping_over', 'stack_save_tiers', 'sticker_bar_tiers', 'business_license', 'gift_wrap'])
   const settings = Object.fromEntries((settingsRows || []).map(r => [r.key, r.value]))
-  if (settings.shop_open === false || settings.shop_open === 'false') throw new HttpError(400, 'The shop is closed right now')
+  // Custom Gift Wrap has its own on/off switch (checked in priceCart); a cart of only gift wrap can check out
+  // while the rest of the shop is closed.
+  if (!Array.isArray(b.items) || !b.items.length) throw new HttpError(400, 'Your cart is empty')
+  const onlyWrap = b.items.every(i => i?.wrap)
+  if (!onlyWrap && (settings.shop_open === false || settings.shop_open === 'false')) throw new HttpError(400, 'The shop is closed right now')
+  // Gift wrap is approved by the customer and printed exactly as shown — no proofs, final sale.
+  if (b.items.some(i => i?.wrap) && !b.wrapApproved) throw new HttpError(400, 'Please tick the box to approve your gift wrap design')
 
   const customerName = String(b.customerName || '').trim()
   const customerEmail = String(b.customerEmail || '').trim().toLowerCase()
@@ -41,10 +48,11 @@ export default async function handler(req, res) {
     freeShippingOver: Number(settings.shop_free_shipping_over) || 0,
     stackTiers: tiersFromSettings(settings),
     license: licenseFromSettings(settings),
+    wrap: wrapSettings(settings),
   })
   const wantsShipping = b.fulfillment === 'shipping'
   let cart = await price(wantsShipping)
-  const hasPhysical = cart.lines.some(l => l.kind === 'physical')
+  const hasPhysical = cart.lines.some(l => l.kind !== 'digital') // gift wrap is printed and handed over too
   // Download-only carts never pay shipping.
   if (!hasPhysical && wantsShipping) cart = await price(false)
 
@@ -54,6 +62,7 @@ export default async function handler(req, res) {
 
   // "Sticker sheet (Size: 4 inch) — small business use"
   const itemName = (l) => `${l.productName}${l.option ? ` (${l.option})` : ''}${l.use ? ` — ${USE_LABEL[l.use].toLowerCase()}` : ''}`
+  const wraps = cart.lines.filter(l => l.kind === 'wrap')
   const lines = cart.lines.map(l => `${itemName(l)}${l.kind === 'digital' ? ' [digital download]' : ` × ${l.quantity}`} — ${fmt(l.itemTotal)}`)
   if (cart.stackTier) lines.push(`Stack & Save ${cart.stackTier.pct}% off (−${fmt(cart.stackDiscount)})`)
   if (cart.discount) lines.push(`${cart.discount.id ? 'Code ' : ''}${cart.discount.code} (−${fmt(cart.codeDiscount)})`)
@@ -92,6 +101,8 @@ export default async function handler(req, res) {
     source: 'shop',
     payment_methods: ['card'],
     shop_cart: cart.lines,
+    // Gift wrap designs: the exact recipes her print files are drawn from (WrapPrintSection on the order page).
+    ...(wraps.length ? { wrap_design: wraps.map(l => ({ ...l.wrap, quantity: l.quantity })), image_urls: wraps.flatMap(l => [l.wrap.art, l.wrap.photo]).filter(Boolean) } : {}),
     shop_discount_code: cart.discount?.code || null,
     shop_discount_amount: cart.codeDiscount || null,
     quote_breakdown: {
@@ -105,6 +116,8 @@ export default async function handler(req, res) {
     terms_agreed_at: new Date().toISOString(),
   }).select().single()
   if (error) throw new HttpError(500, error.message)
+  const artIds = wraps.map(l => l.wrap.artId).filter(Boolean)
+  if (artIds.length) await supabase.from('wrap_designs').update({ order_id: order.id }).in('id', artIds)
 
   if (cart.total === 0) return res.status(200).json(await completeFreeOrder({ supabase, order, cart, productType, customerName, hasPhysical }))
 
@@ -116,7 +129,7 @@ export default async function handler(req, res) {
     buyerEmail: customerEmail,
     successUrl: `${APP_URL}/quote/${order.id}?paid=1`,
     // Cancelling Stripe returns to the shared product page when they came from one.
-    cancelUrl: `${APP_URL}${/^\/p\/[0-9a-f-]{36}$/i.test(b.returnTo || '') ? b.returnTo : '/shop/products'}`,
+    cancelUrl: `${APP_URL}${/^\/p\/[0-9a-f-]{36}$/i.test(b.returnTo || '') || b.returnTo === GIFT_WRAP.path ? b.returnTo : '/shop/products'}`,
   })
   await supabase.from('orders').update({ stripe_payment_url: url }).eq('id', order.id)
 

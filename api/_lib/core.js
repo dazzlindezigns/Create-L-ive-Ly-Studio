@@ -60,6 +60,8 @@ export async function getOrder(id) {
 // Fields customers must never see. po_number is admin-only by design.
 const ADMIN_ONLY = ['po_number', 'internal_notes', 'affiliate_id', 'commission', 'commission_payout_id']
 
+const noPrintFile = ({ artFile, ...d }) => d // eslint-disable-line no-unused-vars
+
 export function publicOrder(order) {
   const out = { ...order }
   for (const k of ADMIN_ONLY) delete out[k]
@@ -68,8 +70,10 @@ export function publicOrder(order) {
   // Storage paths for digital files stay server-side; customers get signed links via /api/get-downloads.
   if (Array.isArray(order.shop_cart)) {
     out.shop_cart = order.shop_cart.map(({ digitalFilePath, digitalFiles, ...line }) => ( // eslint-disable-line no-unused-vars
-      digitalFiles ? { ...line, digitalFiles: digitalFiles.map(f => ({ name: f.name })) } : line))
+      digitalFiles ? { ...line, digitalFiles: digitalFiles.map(f => ({ name: f.name })) } : line.wrap ? { ...line, wrap: noPrintFile(line.wrap) } : line))
   }
+  // Gift wrap: the clean print file's private path is hers only (customers saw the watermarked preview).
+  if (order.wrap_design) out.wrap_design = Array.isArray(order.wrap_design) ? order.wrap_design.map(noPrintFile) : noPrintFile(order.wrap_design)
   return out
 }
 

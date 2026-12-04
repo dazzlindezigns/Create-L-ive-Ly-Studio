@@ -1,6 +1,8 @@
 import { db, HttpError } from './core.js'
 import { cartTotals, discountAmount, lineFormat, unitPrice, offersDigital, resolveOptions, asksUse, digitalFiles } from '../../src/lib/cart.js'
 import { round2, fmt } from '../../src/lib/money.js'
+import { cleanDesign, wrapLine, MAX_CART } from '../../src/lib/giftWrap.js'
+import { checkDesign } from './wrapCheck.js'
 
 export { discountAmount }
 
@@ -15,18 +17,37 @@ export async function findDiscount(code) {
   return { row: data }
 }
 
-// Server-side cart pricing. `items` = [{ productId, selections: { Size: '4 inch' }, quantity, format: 'digital'|'physical', use: 'personal'|'business' }].
-// Prices always come from the products table, never from the client.
-// opts: { shippingFee, freeShippingOver, stackTiers, license } from the settings table (license = licenseFromSettings()).
+// Server-side cart pricing. `items` = [{ productId, selections: { Size: '4 inch' }, quantity, format: 'digital'|'physical', use: 'personal'|'business' }]
+// or a Custom Gift Wrap design: { wrap: <design recipe, quantity = rolls> }.
+// Prices always come from the products table (gift wrap: its settings), never from the client.
+// opts: { shippingFee, freeShippingOver, stackTiers, license, wrap } from the settings table (license = licenseFromSettings(),
+// wrap = wrapSettings() — needed when the cart has gift wrap).
 export async function priceCart(items, code, opts = {}) {
   if (!Array.isArray(items) || !items.length) throw new HttpError(400, 'Your cart is empty')
-  const ids = [...new Set(items.map(i => i.productId))]
-  const { data: products, error } = await db().from('products').select('*').in('id', ids).eq('active', true)
+  const ids = [...new Set(items.filter(i => !i?.wrap).map(i => i.productId))]
+  const { data: products, error } = ids.length ? await db().from('products').select('*').in('id', ids).eq('active', true) : { data: [] }
   if (error) throw new HttpError(500, error.message)
+  const wraps = items.filter(i => i?.wrap)
+  if (wraps.length) {
+    if (!opts.wrap?.open) throw new HttpError(400, 'Gift wrap orders are paused right now — remove the gift wrap from your cart, or check back soon')
+    if (wraps.length > MAX_CART) throw new HttpError(400, `Up to ${MAX_CART} gift wrap designs per order`)
+  }
 
   const seenDigital = new Set()
   const lines = []
+  let wrapNo = 0
   for (const i of items) {
+    // Custom Gift Wrap: each design is checked against our records (art it was made with, photo, clean print file).
+    if (i?.wrap) {
+      wrapNo++
+      const raw = cleanDesign(i.wrap)
+      let design
+      try { design = await checkDesign(db(), raw, opts.wrap.samples) } catch (e) {
+        throw e.status === 400 ? new HttpError(400, `Gift wrap${wraps.length > 1 ? ` design ${wrapNo}` : ''}: ${e.message}`) : e
+      }
+      lines.push(wrapLine(design, opts.wrap))
+      continue
+    }
     const p = products.find(x => x.id === i.productId)
     if (!p) throw new HttpError(400, 'A product in your cart is no longer available')
     const format = lineFormat(p, i.format)

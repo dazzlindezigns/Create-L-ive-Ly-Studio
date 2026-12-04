@@ -144,31 +144,29 @@ export function designLines(d) {
   ].filter(([, v]) => v)
 }
 
-// Several designs in one order (the cart): each design's rolls × its size price, then one shipping fee for the
-// whole order (free over her threshold). `lines` = [{ size, qty, amount }] in cart order.
-export function wrapCartTotals(designs, settings = {}, { shipping = false } = {}) {
-  const sizes = wrapSettings(settings).sizes
-  const lines = (designs || []).map(d => { const size = sizes.find(z => z.key === d.size); return { size, qty: d.quantity, amount: size ? round2(size.price * d.quantity) : 0 } })
-  const items = round2(lines.reduce((t, l) => t + l.amount, 0))
-  const rolls = lines.reduce((t, l) => t + l.qty, 0)
-  const fee = Math.max(0, Number(settings.shop_shipping_fee) || 0)
-  const freeOver = Number(settings.shop_free_shipping_over) || 0
-  const ship = shipping && items > 0 && fee > 0 && !(freeOver > 0 && items >= freeOver) ? round2(fee) : 0
-  return { lines, items, rolls, shipping: ship, total: round2(items + ship) }
+// A gift wrap design as a shop cart line (same shape as a product line, so cartTotals() treats it like any item:
+// codes, Stack & Save and partner commission apply). Shared by the cart (display) and priceCart() (charged).
+// `wrap` = the recipe (the server's checked copy when charging).
+// `wrap` = wrapSettings(settings).
+export function wrapLine(design, wrap) {
+  const size = wrap.sizes.find(z => z.key === design.size)
+  const unitPrice = size ? size.price : 0
+  return {
+    kind: 'wrap',
+    productName: `${GIFT_WRAP.name} — ${size?.label || 'pick a size'}`,
+    option: designTitle(design, wrap.samples),
+    optionImage: design.art || null,
+    quantity: design.quantity,
+    unitPrice,
+    itemTotal: round2(unitPrice * design.quantity),
+    bulkEligible: true,
+    wrap: design,
+  }
 }
 
-// The designs on an order: orders.wrap_design is a list (cart orders) or one recipe (older orders).
+// The designs on an order: orders.wrap_design is a list (cart orders) or one recipe (older gift-wrap-only orders).
 export const wrapItems = (order) => { const w = order?.wrap_design; return Array.isArray(w) ? w : w ? [{ ...w, quantity: w.quantity || order.quantity || 1 }] : [] }
 
 // Short name for a design in the cart / order: its name, else where it came from.
 export const designTitle = (d, samples = []) => nameLabel(d) || (d.path === 'style' ? samples.find(x => x.key === d.sample)?.name || 'Our design' : d.path === 'photo' ? 'Their photo design' : 'Their described design')
 
-// Price: rolls × size price, plus flat shipping (free over her threshold) when shipped.
-export function wrapTotals(d, settings = {}, { shipping = false } = {}) {
-  const size = wrapSettings(settings).sizes.find(z => z.key === d.size)
-  const items = size ? round2(size.price * d.quantity) : 0
-  const fee = Math.max(0, Number(settings.shop_shipping_fee) || 0)
-  const freeOver = Number(settings.shop_free_shipping_over) || 0
-  const ship = shipping && fee > 0 && !(freeOver > 0 && items >= freeOver) ? round2(fee) : 0
-  return { size, items, shipping: ship, total: round2(items + ship) }
-}

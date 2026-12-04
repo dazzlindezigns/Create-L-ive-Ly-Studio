@@ -86,7 +86,7 @@ async function handleCompleted(session) {
   await Promise.all([
     notifyAdmins({
       // Shop orders only alert once they're paid, so this is the "new order" ping for them.
-      title: order.source === 'shop' ? '🛍 New shop order (paid)' : order.source === 'wrap' ? '🎁 New gift wrap order (paid)' : `💸 ${label} received`,
+      title: order.source === 'shop' ? `🛍 New shop order${order.wrap_design ? ' with gift wrap 🎁' : ''} (paid)` : order.source === 'wrap' ? '🎁 New gift wrap order (paid)' : `💸 ${label} received`,
       body: `${firstName(order.customer_name)} paid ${fmt(amount)} for ${order.product_type}${remaining ? ` · ${fmt(remaining)} left` : ' · paid in full'}`,
       url: `/dashboard/order/${order.id}`,
     }),

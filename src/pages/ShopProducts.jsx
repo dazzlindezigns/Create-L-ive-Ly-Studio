@@ -8,6 +8,7 @@ import { ui, Button, Field, Input, Select, Loading, Modal } from '../components/
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import Stars from '../components/Stars'
 import { currentRef, partnerSelf, clearPartnerSelf } from '../lib/ref'
+import { wrapLine, wrapSettings, cleanDesign, MAX_ROLLS, MAX_CART } from '../lib/giftWrap'
 
 const CART_KEY = 'shop-cart-v3'
 // Some option choices cost more (e.g. bigger sizes), so the listed price is a starting price.
@@ -25,7 +26,7 @@ const loadCart = () => { try { return JSON.parse(localStorage.getItem(CART_KEY))
 export function useShop() {
   const [products, setProducts] = useState(null)
   const [settings, setSettings] = useState({})
-  const [cart, setCart] = useState(loadCart) // [{ key, productId, selections, quantity, format, use }]
+  const [cart, setCart] = useState(loadCart) // [{ key, productId, selections, quantity, format, use }] or gift wrap: [{ key, wrap, quantity }]
   useEffect(() => {
     // If products can't load, customers still get the designed shop with "coming soon" collections.
     Promise.all([
@@ -39,7 +40,13 @@ export function useShop() {
   const shopOpen = settings.shop_open !== false && settings.shop_open !== 'false'
   const byId = useMemo(() => Object.fromEntries((products || []).map(p => [p.id, p])), [products])
   const license = licenseFromSettings(settings)
-  const lines = cart.filter(c => byId[c.productId]).map(c => {
+  const wrap = wrapSettings(settings)
+  const lines = cart.filter(c => c.wrap || byId[c.productId]).map(c => {
+    // Custom Gift Wrap design (made on /gift-wrap): priced from the gift wrap settings, like priceCart().
+    if (c.wrap) {
+      const w = wrapLine(cleanDesign({ ...c.wrap, quantity: c.quantity }), wrap)
+      return { ...c, format: 'physical', quantity: w.quantity, product: { name: w.productName, kind: 'wrap', bulk_pricing_enabled: true, stock: null }, unit: w.unitPrice, optionText: w.option, optionImage: w.optionImage, total: w.itemTotal, asksUse: false, use: null }
+    }
     const product = byId[c.productId]
     const format = lineFormat(product, c.format)
     const quantity = format === 'digital' ? 1 : c.quantity
@@ -66,10 +73,19 @@ export function useShop() {
       : [...prev, { key, productId: product.id, selections: picks, quantity: digital ? 1 : quantity, format, ...(use ? { use } : {}) }])
     return Boolean(picks)
   }
+  // A finished gift wrap design (its own size + rolls). Returns false when that exact design is already in the cart.
+  const wrapKey = (d) => `wrap|${JSON.stringify({ ...cleanDesign(d), quantity: 0 })}`
+  const hasWrap = (d) => cart.some(c => c.key === wrapKey(d))
+  const addWrap = (d) => {
+    const design = cleanDesign(d)
+    if (hasWrap(design) || cart.filter(c => c.wrap).length >= MAX_CART) return false
+    setCart(prev => [...prev, { key: wrapKey(design), wrap: { ...design, quantity: 1 }, quantity: design.quantity }])
+    return true
+  }
   const setUse = (key, use) => setCart(prev => prev.map(c => c.key === key ? { ...c, use } : c))
-  const setQty = (key, q) => setCart(prev => q <= 0 ? prev.filter(c => c.key !== key) : prev.map(c => c.key === key ? { ...c, quantity: q } : c))
+  const setQty = (key, q) => setCart(prev => q <= 0 ? prev.filter(c => c.key !== key) : prev.map(c => c.key === key ? { ...c, quantity: c.wrap ? Math.min(MAX_ROLLS, q) : q } : c))
   const clearCart = () => setCart([])
-  return { products, settings, byId, lines, shopOpen, stackTiers, stackCount, count, addToCart, setQty, setUse, clearCart, license }
+  return { products, settings, byId, lines, shopOpen, stackTiers, stackCount, count, addToCart, setQty, setUse, clearCart, license, addWrap, hasWrap }
 }
 
 export default function ShopProducts() {
@@ -556,6 +572,7 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [finalSale, setFinalSale] = useState(false)
+  const [wrapOk, setWrapOk] = useState(false)
   const [me, setMe] = useState(partnerSelf)
   useEffect(() => {
     const sync = () => setMe(partnerSelf())
@@ -569,6 +586,9 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
   const needsUse = lines.some(l => l.asksUse && !l.use)
   const hasPhysical = lines.some(l => l.format === 'physical')
   const hasDigital = lines.some(l => l.format === 'digital')
+  const hasWrap = lines.some(l => l.wrap)
+  // Gift wrap has its own on/off switch: a cart of only gift wrap can check out while the shop is closed.
+  const closed = !shopOpen && lines.some(l => !l.wrap)
   const fee = Number(settings.shop_shipping_fee) || 0
   const freeOver = Number(settings.shop_free_shipping_over) || 0
   const t = cartTotals(
@@ -598,7 +618,8 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
     try {
       const { url } = await api('create-shop-order', {
         body: {
-          items: lines.map(l => ({ productId: l.productId, selections: l.selections, quantity: l.quantity, format: l.format, use: l.use || null })),
+          items: lines.map(l => l.wrap ? { wrap: { ...l.wrap, quantity: l.quantity } } : ({ productId: l.productId, selections: l.selections, quantity: l.quantity, format: l.format, use: l.use || null })),
+          wrapApproved: hasWrap && wrapOk,
           // Below a code's minimum the cart already shows full price, so the code isn't sent.
           discountCode: !me && discount && !t.codeShort ? discount.code : null,
           partnerToken: me?.token || null,
@@ -639,7 +660,7 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
               {l.optionImage && <img src={l.optionImage} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }} />}
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{l.product.name}</div>
-                <div style={ui.muted}>{l.format === 'digital' ? 'Digital download' : `${isSticker(l.product) && offersDigital(l.product) ? 'Vinyl · ' : ''}${l.optionText ? `${l.optionText} · ` : ''}${fmt(l.unit)} each`}</div>
+                <div style={ui.muted}>{l.format === 'digital' ? 'Digital download' : l.wrap ? `${l.optionText} · ${fmt(l.unit)} per roll` : `${isSticker(l.product) && offersDigital(l.product) ? 'Vinyl · ' : ''}${l.optionText ? `${l.optionText} · ` : ''}${fmt(l.unit)} each`}</div>
                 {l.use && <button type="button" onClick={() => setUse(l.key, l.use === 'business' ? 'personal' : 'business')} style={styles.useTag} title="Tap to change">{l.use === 'business' ? 'Small business' : 'Personal'} · change</button>}
                 {l.asksUse && !l.use && <UsePicker use={null} onPick={u => setUse(l.key, u)} license={license} compact />}
               </div>
@@ -649,7 +670,7 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
               <div style={styles.qty}>
                 <button onClick={() => setQty(l.key, l.quantity - 1)} style={styles.qtyBtn}>−</button>
                 <span style={{ minWidth: 26, textAlign: 'center', fontWeight: 700 }}>{l.quantity}</span>
-                <button onClick={() => setQty(l.key, l.quantity + 1)} disabled={l.product.stock != null && l.quantity >= l.product.stock} style={styles.qtyBtn}>+</button>
+                <button onClick={() => setQty(l.key, l.quantity + 1)} disabled={(l.product.stock != null && l.quantity >= l.product.stock) || (l.wrap && l.quantity >= MAX_ROLLS)} style={styles.qtyBtn}>+</button>
               </div>
               )}
               <div style={{ width: 70, textAlign: 'right', fontWeight: 700 }}>{fmt(l.total)}</div>
@@ -673,8 +694,8 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
               {codeMsg && <div style={{ ...ui.hint, color: discount ? 'var(--success)' : 'var(--danger)' }}>{codeMsg}</div>}
               {totals}
               {t.licenseFee > 0 && license.details && <div style={{ ...ui.hint, marginTop: 10 }}>{license.name}: {license.details} One license covers every item in this order.</div>}
-              <Button block disabled={!shopOpen || needsUse} onClick={() => setStep('checkout')} style={{ marginTop: 14 }}>
-                {!shopOpen ? 'Shop is closed' : needsUse ? 'Choose personal or small business use above' : 'Checkout →'}
+              <Button block disabled={closed || needsUse} onClick={() => setStep('checkout')} style={{ marginTop: 14 }}>
+                {closed ? 'Shop is closed' : needsUse ? 'Choose personal or small business use above' : 'Checkout →'}
               </Button>
             </>
           )}
@@ -708,7 +729,7 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
               </div>
             </>
           )}
-          {hasPhysical && (
+          {lines.some(l => l.format === 'physical' && !l.wrap) && (
             <div style={styles.asShown}>
               Shop items are made exactly as shown — we can’t add names, colors or other changes to shop orders.
               Want something personalized? <Link to="/custom">Request a custom order →</Link>
@@ -718,6 +739,12 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
             <label style={{ ...styles.asShown, display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
               <input type="checkbox" required checked={finalSale} onChange={e => setFinalSale(e.target.checked)} style={{ marginTop: 3 }} />
               <span>I understand <strong>digital downloads are final sale</strong> — no refunds or exchanges.{hasPhysical ? ` ${REFUND_POLICY.physical}` : ''}</span>
+            </label>
+          )}
+          {hasWrap && (
+            <label style={{ ...styles.asShown, display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input type="checkbox" required checked={wrapOk} onChange={e => setWrapOk(e.target.checked)} style={{ marginTop: 3 }} />
+              <span>I approve my gift wrap design{lines.filter(l => l.wrap).length > 1 ? 's' : ''}. I've checked the <strong>spelling, colors and photo</strong>, and I understand {lines.filter(l => l.wrap).length > 1 ? 'they' : 'it'} will be <strong>printed exactly as shown in the preview</strong> (colors can look slightly different on paper than on screens). Custom gift wrap is made just for me, so it's <strong>final sale</strong>. Any photo I upload is mine to use.</span>
             </label>
           )}
           {totals}

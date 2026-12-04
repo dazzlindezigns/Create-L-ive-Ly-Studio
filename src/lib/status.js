@@ -84,7 +84,7 @@ export function nextStep(o) {
     case 'confirmed':
       if (flow === 'custom') return { label: '🖼 Send the proof', action: 'proof', short: 'Send proof', hint: 'Upload the design below and email it for approval.',
         alt: { label: 'No proof needed — start making', status: 'in_production', email: 'in_production' } }
-      return { label: '✂️ Start making it', action: 'status', status: 'in_production', email: 'in_production', short: 'Start making', hint: flow === 'wrap' ? 'Download the print file below (it’s exactly what they approved), then tap this.' : 'Lets them know it’s being made.' }
+      return { label: '✂️ Start making it', action: 'status', status: 'in_production', email: 'in_production', short: 'Start making', hint: flow === 'wrap' || o.wrap_design ? 'Download the gift wrap print file below (it’s exactly what they approved), then tap this.' : 'Lets them know it’s being made.' }
     case 'proof_sent':
       return { waiting: 'Waiting for the customer to approve the proof.', short: 'Waiting on approval',
         alt: { label: 'They approved by text — mark approved', status: 'proof_approved' } }

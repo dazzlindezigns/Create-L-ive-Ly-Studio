@@ -124,7 +124,7 @@ export default function OrderDetail() {
 
         <div className="detail-cols">
           <div className="detail-col">
-            {flow === 'wrap' && <WrapPrintSection order={order} flash={flash} />}
+            {order.wrap_design && <WrapPrintSection order={order} flash={flash} />}
             {shop ? (
               <ItemsSection order={order} payments={payments} flash={flash} onRecordPayment={() => setPayOpen(true)} onRefund={() => setRefundOpen(true)} sendStage={sendStage} load={load} />
             ) : (
@@ -594,6 +594,7 @@ function finalSaleNote(order) {
   const lines = order.shop_cart || []
   if (lines.length && lines.every(l => l.kind === 'digital')) return 'Digital downloads are final sale — the customer agreed at checkout. Refund only if you choose to.'
   if (lines.some(l => l.kind === 'digital')) return 'Includes digital downloads, which are final sale. Consider refunding only the physical items (use Partial).'
+  if (lines.some(l => l.kind === 'wrap')) return 'Includes custom gift wrap, which is final sale (they approved the design at checkout). Consider refunding only the other items (use Partial).'
   return null
 }
 

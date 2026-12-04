@@ -20,8 +20,6 @@ export default function QuoteReview() {
   const { orderId } = useParams()
   const [params, setParams] = useSearchParams()
   const justPaid = params.get('paid') === '1'
-  // Paid: the gift wrap cart (kept in this browser so it survives leaving checkout) is done.
-  useEffect(() => { if (justPaid) try { localStorage.removeItem('wrap-cart') } catch { /* storage blocked */ } }, [justPaid])
   const [order, setOrder] = useState(null)
   const [error, setError] = useState('')
 

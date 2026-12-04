@@ -2,11 +2,12 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { api, uploadFile } from '../lib/api'
 import { fmt } from '../lib/money'
-import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
-import { wrapSettings, wrapCartTotals, designTitle, MAX_CART, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES, letteringFor, typesetFont } from '../lib/giftWrap'
+import { BRAND, GIFT_WRAP } from '../brand'
+import { wrapSettings, designTitle, MAX_CART, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES, letteringFor, typesetFont } from '../lib/giftWrap'
 import { drawTile, drawSheet, loadDesignImages, loadFonts, tileInches } from '../lib/wrapRender'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
-import { ui, Button, Field, Input, TextArea, Select, Loading, Modal } from '../components/ui'
+import { ui, Button, Field, Input, TextArea, Loading, Modal } from '../components/ui'
+import { useShop, CartModal } from './ShopProducts'
 
 const MAX_PHOTO_MB = 20
 // Designs are shown watermarked; also skip the "Save image" menu and dragging the picture out.
@@ -15,16 +16,18 @@ const SMALL_PHOTO_PX = 1000 // shorter side below this may print soft
 const MAX_VERSIONS = 6      // design assistant results kept to pick from
 
 // /gift-wrap — Custom Gift Wrap: the story (from her gift wrap site), her starting designs, and the designer:
-// size → design assistant art → optional photo → name + lettering → delivery → pay. The preview is drawn by
+// size → design assistant art → optional photo → name + lettering → Add to cart (the site's one cart, shared
+// with the shop; checkout is the shop's CartModal). The preview is drawn by
 // src/lib/wrapRender.js from the same recipe as her print file, so what they approve is exactly what prints.
 export default function GiftWrap() {
-  const [settings, setSettings] = useState(null)
+  // The site's one cart (shared with the shop): gift wrap designs go in next to shop items, one checkout.
+  const shop = useShop()
+  const settings = shop.products ? shop.settings : null
   const [d, setD] = useState({ path: 'style', sample: '', themes: [], size: '', quantity: 1, background: GIFT_WRAP.backgrounds[0][0], art: '', artId: '', artPrompt: '', artName: '', photo: '', photoStyle: 'cartoon', name: '', age: '', nameMode: 'art', font: 'auto', ink: 'auto', scale: 'medium', sheetScale: 'full' })
   const builderRef = useRef(null)
 
   useEffect(() => {
     document.title = `${GIFT_WRAP.name} · ${BRAND.name}`
-    api('get-settings').then(setSettings).catch(() => setSettings({}))
   }, [])
   if (!settings) return <Loading />
   const wrap = wrapSettings(settings)
@@ -107,7 +110,7 @@ export default function GiftWrap() {
           <h2 style={s.h2}>Design your gift wrap</h2>
           <p style={ui.muted}>What you see in the preview is exactly what we print — so take your time and check every detail.</p>
         </div>
-        {wrap.open ? <Builder d={d} set={set} wrap={wrap} settings={settings} /> : (
+        {wrap.open ? <Builder d={d} set={set} wrap={wrap} settings={settings} shop={shop} /> : (
           <div style={{ ...ui.card, textAlign: 'center', padding: 32 }}>
             <div style={s.h3}>Gift wrap orders are paused right now</div>
             <p style={ui.muted}>Check back soon — or <Link to="/custom">send a custom request</Link> and we'll reach out.</p>
@@ -145,8 +148,7 @@ export default function GiftWrap() {
   )
 }
 
-function Builder({ d, set, wrap, settings }) {
-  const [f, setF] = useState({ name: '', email: '', phone: '', fulfillment: 'pickup', street: '', street2: '', city: '', state: '', zip: '', needBy: '' })
+function Builder({ d, set, wrap, settings, shop }) {
   const [photo, setPhoto] = useState(null) // { preview, status: 'uploading'|'done'|'error', small, name }
   const [prompt, setPrompt] = useState('')
   const [versions, setVersions] = useState([]) // design assistant results: [{ id, url, prompt, name, path }]
@@ -175,36 +177,24 @@ function Builder({ d, set, wrap, settings }) {
     io.observe(el)
     return () => io.disconnect()
   }, [])
-  const [agreed, setAgreed] = useState(false)
-  // The cart: designs added so far, each with its own size and rolls. Kept in this browser (survives leaving
-  // checkout); cleared once paid (QuoteReview). The server checks every design again.
-  const [cart, setCart] = useState(() => { try { const v = JSON.parse(localStorage.getItem('wrap-cart') || '[]'); return Array.isArray(v) ? v.slice(0, MAX_CART) : [] } catch { return [] } })
-  useEffect(() => { try { localStorage.setItem('wrap-cart', JSON.stringify(cart)) } catch { /* storage blocked */ } }, [cart])
   const [added, setAdded] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [cartOpen, setCartOpen] = useState(false)
   const [error, setError] = useState('')
-  const setField = (k) => (e) => setF(p => ({ ...p, [k]: e.target.value }))
 
   const design = cleanDesign(d)
   const problem = designProblem(design) || (photo?.status === 'uploading' ? 'Your photo is still uploading…' : null)
-  // Same design already in the cart (any quantity)?
-  const sig = (x) => JSON.stringify({ ...cleanDesign(x), quantity: 0 })
-  const inCart = cart.some(x => sig(x) === sig(design))
   const ready = !problem
-  // What's being ordered: the cart, or just this design when nothing was added.
-  const items = cart.length ? cart : ready ? [design] : []
-  const totals = wrapCartTotals(items, settings, { shipping: f.fulfillment === 'shipping' })
+  const inCart = shop.hasWrap(design)
+  const wrapsInCart = shop.lines.filter(l => l.wrap).length
   const addToCart = () => {
     if (problem) return setError(problem)
     if (inCart) return setAdded('This design is already in your cart — change its rolls there.')
-    if (cart.length >= MAX_CART) return setError(`Up to ${MAX_CART} designs per order`)
-    setCart(c => [...c, design]); setError('')
-    setAdded(`Added “${designTitle(design, wrap.samples)}” to your cart. Design another below, or check out.`)
+    if (wrapsInCart >= MAX_CART) return setError(`Up to ${MAX_CART} gift wrap designs per order`)
+    shop.addWrap(design); setError('')
+    setAdded(`Added “${designTitle(design, wrap.samples)}” to your cart.`)
   }
   const startAnother = () => { set({ art: '', artId: '', artPrompt: '', artName: '', name: '', age: '', quantity: 1, nameMode: 'art' }); setAdded(''); builderTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
-  const setRolls = (i, n) => setCart(c => c.map((x, j) => j === i ? { ...x, quantity: Math.max(1, Math.min(MAX_ROLLS, n)) } : x))
-  const removeItem = (i) => setCart(c => c.filter((_, j) => j !== i))
-  const fee = Number(settings.shop_shipping_fee) || 0
+  const cartTotal = shop.lines.reduce((t, l) => t + l.total, 0)
   const sample = wrap.samples.find(x => x.key === d.sample)
   const pathVersions = versions.filter(v => v.path === d.path)
 
@@ -296,22 +286,6 @@ function Builder({ d, set, wrap, settings }) {
     </>
   )
 
-  const checkout = async (e) => {
-    e.preventDefault()
-    if (!items.length) return setError(problem || 'Add a design to your cart first')
-    setBusy(true); setError('')
-    try {
-      const { url } = await api('create-wrap-order', {
-        body: {
-          designs: items,
-          customerName: f.name, customerEmail: f.email, customerPhone: f.phone,
-          fulfillment: f.fulfillment, needBy: f.needBy || null, agreed,
-          shippingAddress: { street: f.street, street2: f.street2, city: f.city, state: f.state, zip: f.zip },
-        },
-      })
-      window.location.href = url
-    } catch (err) { setError(err.message); setBusy(false) }
-  }
 
   const nameFields = (
     <div style={{ ...ui.row, marginTop: 12 }}>
@@ -380,7 +354,7 @@ function Builder({ d, set, wrap, settings }) {
         <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} sample={d.path === 'style' ? sample : null} />
       </div>
 
-      <form ref={builderTop} onSubmit={checkout} style={{ ...ui.card, scrollMarginTop: 80, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
+      <div ref={builderTop} style={{ ...ui.card, scrollMarginTop: 80, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
         <Step n={1} title="Pick a size">
           <div style={s.choiceGrid}>
             {wrap.sizes.map(z => (
@@ -535,93 +509,53 @@ function Builder({ d, set, wrap, settings }) {
             </>
           )}
           <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <Button type="button" block variant={cart.length ? 'gradient' : 'ghost'} disabled={!ready} onClick={addToCart}>
-              {inCart ? '✓ In your cart' : `🛒 Add to cart${design.quantity > 1 ? ` (${design.quantity} rolls)` : ''}`}
+            <Button type="button" block variant="gradient" disabled={!ready} onClick={inCart ? () => setCartOpen(true) : addToCart}>
+              {inCart ? '✓ In your cart — view cart' : `🛒 Add to cart${design.quantity > 1 ? ` (${design.quantity} rolls)` : ''}`}
             </Button>
-            <div style={{ ...ui.hint, textAlign: 'center' }}>{ready ? 'Want more designs in this order? Add this one, then design the next.' : 'Finish your design to add it to your cart.'}</div>
+            <div style={{ ...ui.hint, textAlign: 'center' }}>{ready ? 'Add as many designs as you like — and anything from the shop — then check out once.' : problem}</div>
             {added && (
               <div style={s.added} role="status">
                 <span>{added}</span>
-                <button type="button" onClick={startAnother} style={s.linkBtn}>+ Design another</button>
+                <span style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                  <button type="button" onClick={startAnother} style={s.linkBtn}>+ Design another</button>
+                  <Link to="/shop/products" style={{ ...s.linkBtn, textDecoration: 'none' }}>Shop more →</Link>
+                </span>
               </div>
             )}
           </div>
         </Step>
 
-        {cart.length > 0 && (
+        {shop.count > 0 && (
           <section style={s.cart} aria-label="Your cart">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
               <h3 style={{ ...s.h3, margin: 0 }}>🛒 Your cart</h3>
-              <span style={ui.muted}>{cart.length} design{cart.length > 1 ? 's' : ''} · {totals.rolls} roll{totals.rolls > 1 ? 's' : ''}</span>
+              <span style={ui.muted}>{shop.count} item{shop.count > 1 ? 's' : ''} · {fmt(cartTotal)}</span>
             </div>
-            {cart.map((x, i) => (
-              <div key={i} style={s.cartRow}>
-                {x.art ? <img src={x.art} alt="" className="no-save" onContextMenu={noSave} onDragStart={noSave} style={s.cartThumb} /> : <div style={{ ...s.cartThumb, background: 'var(--card2)' }} />}
+            {shop.lines.map(l => (
+              <div key={l.key} style={s.cartRow}>
+                {l.optionImage || l.product.image_urls?.[0] ? <img src={l.optionImage || l.product.image_urls[0]} alt="" className="no-save" onContextMenu={noSave} onDragStart={noSave} style={s.cartThumb} /> : <div style={{ ...s.cartThumb, background: 'var(--card2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>🛍</div>}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{designTitle(x, wrap.samples)}</div>
-                  <div style={ui.hint}>{sizeOf(x.size)?.label} · {fmt(totals.lines[i]?.size?.price || 0)} each</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
-                    <button type="button" aria-label="One less roll" onClick={() => setRolls(i, x.quantity - 1)} disabled={x.quantity <= 1} style={s.qtyBtn}>−</button>
-                    <span style={{ minWidth: 22, textAlign: 'center', fontWeight: 800 }} aria-label="Rolls">{x.quantity}</span>
-                    <button type="button" aria-label="One more roll" onClick={() => setRolls(i, x.quantity + 1)} disabled={x.quantity >= MAX_ROLLS} style={s.qtyBtn}>+</button>
-                    <span style={ui.hint}>roll{x.quantity > 1 ? 's' : ''}</span>
-                    <button type="button" onClick={() => removeItem(i)} style={{ ...s.linkBtn, marginLeft: 'auto', color: 'var(--danger)', fontSize: 12 }}>Remove</button>
-                  </div>
+                  <div style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.wrap ? l.optionText : l.product.name}</div>
+                  <div style={ui.hint}>{l.wrap ? `${sizeOf(l.wrap.size)?.label} gift wrap` : l.format === 'digital' ? 'Digital download' : l.optionText || 'Shop item'} · {l.format === 'digital' ? '' : `${l.quantity} × `}{fmt(l.unit)}</div>
                 </div>
-                <div style={{ fontWeight: 800 }}>{fmt(totals.lines[i]?.amount || 0)}</div>
+                <div style={{ fontWeight: 800 }}>{fmt(l.total)}</div>
               </div>
             ))}
+            <Button type="button" block onClick={() => setCartOpen(true)}>View cart & check out →</Button>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+              <button type="button" onClick={startAnother} style={s.linkBtn}>+ Design another</button>
+              <Link to="/shop/products" style={{ ...s.linkBtn, textDecoration: 'none' }}>Shop more →</Link>
+            </div>
             {ready && !inCart && <div style={s.warn}>The design you're working on isn't in your cart yet — tap “🛒 Add to cart” above to order it too.</div>}
-            <button type="button" onClick={startAnother} style={{ ...s.linkBtn, alignSelf: 'flex-start' }}>+ Design another</button>
           </section>
         )}
-
-        <Step n={4} title="Delivery & your details">
-          <Field label="Delivery">
-            <Select value={f.fulfillment} onChange={setField('fulfillment')} options={[
-              { value: 'pickup', label: BRAND.pickupLabel },
-              { value: 'shipping', label: `Ship to me${fee ? (totals.items && !totals.shipping ? ' (free!)' : ` (+${fmt(fee)})`) : ''}` },
-            ]} />
-          </Field>
-          {f.fulfillment === 'shipping' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
-              <Field label="Street"><Input autoComplete="address-line1" value={f.street} onChange={setField('street')} required /></Field>
-              <Field label="Apt / suite (optional)"><Input autoComplete="address-line2" value={f.street2} onChange={setField('street2')} /></Field>
-              <div style={ui.row}>
-                <Field label="City" style={{ flex: 2 }}><Input autoComplete="address-level2" value={f.city} onChange={setField('city')} required /></Field>
-                <Field label="State" style={{ minWidth: 70 }}><Input maxLength={2} value={f.state} onChange={e => setF(p => ({ ...p, state: e.target.value.toUpperCase() }))} required /></Field>
-                <Field label="ZIP" style={{ minWidth: 90 }}><Input inputMode="numeric" pattern="\d{5}(-\d{4})?" value={f.zip} onChange={setField('zip')} required /></Field>
-              </div>
-            </div>
-          )}
-          <Field label="Need it by? (optional)" style={{ marginTop: 10, maxWidth: 220 }}>
-            <Input type="date" value={f.needBy} onChange={setField('needBy')} />
-          </Field>
-          <Field label="Full name" style={{ marginTop: 10 }}><Input autoComplete="name" value={f.name} onChange={setField('name')} required /></Field>
-          <div style={{ ...ui.row, marginTop: 10 }}>
-            <Field label="Email"><Input type="email" autoComplete="email" value={f.email} onChange={setField('email')} required /></Field>
-            <Field label="Phone (optional)"><Input type="tel" autoComplete="tel" value={f.phone} onChange={setField('phone')} /></Field>
-          </div>
-        </Step>
-
-        <div style={s.totals}>
-          {items.length ? <Line k={cart.length ? `${cart.length} design${cart.length > 1 ? 's' : ''} · ${totals.rolls} roll${totals.rolls > 1 ? 's' : ''}` : `${totals.lines[0].size?.label} × ${totals.rolls}`} v={fmt(totals.items)} /> : <Line k={design.size ? 'Finish your design' : 'Pick a size'} v="—" />}
-          {totals.shipping > 0 && <Line k="Shipping" v={fmt(totals.shipping)} />}
-          <div style={{ ...s.line, fontWeight: 800, fontSize: 17, borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 4 }}><span>Total</span><span>{fmt(totals.total)}</span></div>
-        </div>
-        <label style={s.agree}>
-          <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} required style={{ marginTop: 3 }} />
-          <span>I approve {items.length > 1 ? 'these designs' : 'this design'}. I've checked the <strong>spelling, colors and photo</strong>, and I understand it will be <strong>printed exactly as shown in the preview</strong> (colors can look slightly different on paper than on screens). Custom gift wrap is made just for me, so it's <strong>final sale</strong>. Any photo I upload is mine to use.</span>
-        </label>
         {error && <div style={ui.error}>{error}</div>}
-        <Button type="submit" block loading={busy} disabled={!items.length || !agreed}>
-          {items.length ? `Approve & pay ${fmt(totals.total)} →` : problem === 'Pick a paper size' ? 'Pick a size to continue' : problem}
-        </Button>
-        <div style={{ ...ui.hint, textAlign: 'center' }}>{REFUND_POLICY.custom} By ordering you agree to our <Link to="/terms" target="_blank">Terms</Link> and <Link to="/privacy" target="_blank">Privacy Policy</Link>.</div>
-      </form>
+      </div>
 
       {/* Phones: a floating button opens the preview, so it never sits on top of the fields */}
       {inView && <button type="button" className="hide-desktop" onClick={() => setPreviewOpen(true)} style={s.previewFab}>👀 See preview</button>}
+      {cartOpen && <CartModal lines={shop.lines} settings={settings} stackTiers={shop.stackTiers} shopOpen={shop.shopOpen}
+        onClose={() => setCartOpen(false)} setQty={shop.setQty} setUse={shop.setUse} onCheckedOut={shop.clearCart} returnTo={GIFT_WRAP.path} />}
       {previewOpen && (
         <Modal title="Your preview" onClose={() => setPreviewOpen(false)}>
           <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} sample={d.path === 'style' ? sample : null} />
@@ -640,7 +574,6 @@ const Step = ({ n, title, optional, children }) => (
     {children}
   </section>
 )
-const Line = ({ k, v }) => <div style={s.line}><span>{k}</span><span>{v}</span></div>
 
 // Live preview: "On a gift" (a styled photo from generate-wrap-mockup), then the exact full sheet and a close-up,
 // drawn from the recipe by the same code as her print file. Before any art exists it shows the picked style instead.
@@ -781,9 +714,6 @@ const s = {
   colorDot: { width: 32, height: 32, borderRadius: '50%', borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--border)', cursor: 'pointer', padding: 0 },
   colorOn: { borderColor: 'var(--dark)', boxShadow: '0 0 0 3px #fff inset, 0 0 0 1px var(--dark)' },
   srOnly: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' },
-  totals: { background: 'var(--card2)', borderRadius: 14, padding: 14, fontSize: 14 },
-  line: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0' },
-  agree: { display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13, lineHeight: 1.5, color: 'var(--mid)', cursor: 'pointer' },
   tabs: { display: 'flex', gap: 4, background: 'var(--card2)', borderRadius: 50, padding: 3 },
   tab: { font: 'inherit', border: 'none', background: 'none', borderRadius: 50, padding: '6px 11px', fontSize: 12, fontWeight: 700, color: 'var(--mid)', cursor: 'pointer' },
   tabOn: { background: '#fff', color: 'var(--dark)', boxShadow: '0 1px 4px rgba(0,0,0,0.08)' },
