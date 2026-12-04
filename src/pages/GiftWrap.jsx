@@ -154,6 +154,7 @@ function Builder({ d, set, wrap, settings, shop }) {
   const [versions, setVersions] = useState([]) // design assistant results: [{ id, url, prompt, name, path }]
   const [making, setMaking] = useState(false)
   const [artFont, setArtFont] = useState('auto') // lettering style the chosen version was drawn in
+  const [triesLeft, setTriesLeft] = useState(null) // design assistant tries left for this design (null = not known yet / admin)
   // "On a gift" photos from the design assistant, one per design (made once, then reused): { [artId]: { status, url, error } }
   const [mockups, setMockups] = useState({})
   const asked = useRef(new Set())
@@ -194,6 +195,8 @@ function Builder({ d, set, wrap, settings, shop }) {
     if (inCart) return setAdded('This design is already in your cart — change its rolls there.')
     if (wrapsInCart >= MAX_CART) return setError(`Up to ${MAX_CART} gift wrap designs per order`, 'cart')
     shop.addWrap(design); setError('')
+    // Their next design gets a fresh set of tries (the server only resets once per design they made).
+    if (design.artId) { api('wrap-carted', { body: { id: design.artId } }).catch(() => {}); setTriesLeft(null) }
     setAdded(`Added “${designTitle(design, wrap.samples)}” to your cart.`)
   }
   const startAnother = () => { set({ art: '', artId: '', artPrompt: '', artName: '', name: '', age: '', quantity: 1, nameMode: 'art' }); setAdded(''); builderTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
@@ -227,10 +230,11 @@ function Builder({ d, set, wrap, settings, shop }) {
         background: d.path === 'style' || (d.path === 'describe' && !descBg) ? null : d.background, photo: d.path !== 'style' ? d.photo || null : null, photoStyle: d.photoStyle,
         name: d.name, age: d.age, nameMode: 'art', font: d.font, // 'auto' = any style (on Describe, their description decides)
       } })
+      setTriesLeft(r.triesLeft ?? null)
       const v = { ...r, path: d.path }
       setVersions(list => [v, ...list].slice(0, MAX_VERSIONS * 3))
       pick(v)
-    } catch (err) { setError(err.message) } finally { setMaking(false) }
+    } catch (err) { if (/tries for this design/.test(err.message)) setTriesLeft(0); setError(err.message) } finally { setMaking(false) }
   }
   const pick = (v) => { set({ art: v.url, artId: v.id, artPrompt: v.prompt, artName: v.name || '', nameMode: 'art', layout: 'sheet' }); setArtFont(v.font || 'auto'); askMockup(v.id) }
   const nameChanged = d.art && d.artId && d.nameMode === 'art' && nameLabel(design) !== (d.artName || '')
@@ -330,10 +334,15 @@ function Builder({ d, set, wrap, settings, shop }) {
   )
   const makeButton = (label) => (
     <>
-      <Button type="button" block variant="gradient" loading={making} onClick={create} style={{ marginTop: 14 }}>
+      <Button type="button" block variant="gradient" loading={making} onClick={create} disabled={triesLeft === 0} style={{ marginTop: 14 }}>
         {pathVersions.length ? '✨ Make another version' : label}
       </Button>
       {errorAt('make')}
+      {!(err.msg && err.at === 'make') && <div style={{ ...ui.hint, textAlign: 'center', marginTop: 6 }}>
+        {triesLeft == null ? `You get ${wrap.tries} tries for each design. Add your favorite to the cart and your next design gets ${wrap.tries} fresh tries.`
+          : triesLeft > 0 ? `${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left for this design — add your favorite to the cart to start fresh on the next one.`
+          : 'That was your last try for this design — pick your favorite version below and add it to your cart. Your next design starts fresh.'}
+      </div>}
       {making && <div style={{ ...ui.hint, textAlign: 'center' }}>Creating your design — this can take a minute or two. Please keep this page open…</div>}
       {nameChanged && <div style={s.warn}>You changed the name since this version was made. Tap “Make another version”, or choose “Our exact lettering” below.</div>}
       {fontChanged && <div style={s.warn}>You picked a different lettering style — tap “Make another version” to draw the name that way.</div>}

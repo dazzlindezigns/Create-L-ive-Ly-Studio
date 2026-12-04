@@ -7,6 +7,10 @@ import { GIFT_WRAP } from '../brand.js'
 
 export const MAX_ROLLS = 20
 export const MAX_CART = 10 // designs in one gift wrap order
+// Design assistant tries per design: each visitor gets this many versions, and adding one to the cart starts a fresh
+// set for their next design (api/_handlers/generate-wrap-art.js + wrap-carted.js). settings.gift_wrap.tries overrides.
+export const TRIES_DEFAULT = 4
+export const triesFrom = (v) => Math.max(1, Math.min(10, parseInt(v, 10) || TRIES_DEFAULT))
 export const MAX_SAMPLES = 12
 
 const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -54,6 +58,7 @@ export function wrapSettings(s = {}) {
     notice: v.notice != null ? String(v.notice).trim().slice(0, 200) : GIFT_WRAP.notice,
     sizes: GIFT_WRAP.sizes.map(z => ({ ...z, price: Number(prices[z.key]) > 0 ? round2(prices[z.key]) : z.price })),
     samples: Array.isArray(v.samples) ? cleanSamples(v.samples) : GIFT_WRAP.samples,
+    tries: triesFrom(v.tries),
   }
 }
 
@@ -61,7 +66,7 @@ export function wrapSettings(s = {}) {
 export function cleanWrapSettings(v = {}) {
   const w = wrapSettings({ gift_wrap: v })
   const dailyCap = Math.max(0, Math.min(5000, parseInt(v.dailyCap, 10) || 0)) // 0 = the built-in default
-  return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples, ...(dailyCap ? { dailyCap } : {}) }
+  return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples, tries: w.tries, ...(dailyCap ? { dailyCap } : {}) }
 }
 
 export const sheetAcross = (key) => (GIFT_WRAP.sheetScales.find(([k]) => k === key) || GIFT_WRAP.sheetScales[0])[2]

@@ -7,7 +7,7 @@ import { COLLECTIONS, STICKER_BAR, SHOP_CLOSED_TEMPLATE, PARTNER_PROGRAM, FINDS,
 import { normalizeTiers, tiersFromSettings, optionGroups, licenseFromSettings, digitalFiles } from '../lib/cart'
 import { cleanSets, groupFromSet, applySet } from '../lib/optionSets'
 import { orderProducts, featuredIds, shopSort, isNew, MAX_FEATURED } from '../lib/shopOrder'
-import { wrapSettings, cleanWrapSettings } from '../lib/giftWrap'
+import { wrapSettings, cleanWrapSettings, triesFrom, TRIES_DEFAULT } from '../lib/giftWrap'
 import FindsManager from '../components/FindsManager'
 import Nav from '../components/Nav'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal, useFlash } from '../components/ui'
@@ -534,7 +534,7 @@ function StackTiers({ value, onSave }) {
 function GiftWrapManager({ raw, onSave, flash }) {
   const toForm = () => {
     const w = wrapSettings({ gift_wrap: raw })
-    return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples.map(x => ({ ...x })), dailyCap: raw?.dailyCap || '' }
+    return { open: w.open, notice: w.notice, prices: Object.fromEntries(w.sizes.map(z => [z.key, z.price])), samples: w.samples.map(x => ({ ...x })), dailyCap: raw?.dailyCap || '', tries: w.tries }
   }
   const [v, setV] = useState(toForm)
   const [uploading, setUploading] = useState('')
@@ -564,7 +564,7 @@ function GiftWrapManager({ raw, onSave, flash }) {
   const save = () => {
     const missing = v.samples.find(x => !x.name.trim() || !x.image)
     if (missing) return flash('Each starting design needs a picture and a name (or remove it)', 'error')
-    onSave({ ...v, prices: Object.fromEntries(Object.entries(v.prices).map(([k, p]) => [k, Number(p) || 0])), dailyCap: Number(v.dailyCap) || 0,
+    onSave({ ...v, prices: Object.fromEntries(Object.entries(v.prices).map(([k, p]) => [k, Number(p) || 0])), dailyCap: Number(v.dailyCap) || 0, tries: triesFrom(v.tries),
       samples: v.samples.map((x, i) => ({ ...x, key: x.key || `design-${Date.now().toString(36)}-${i}` })) })
   }
   return (
@@ -585,7 +585,10 @@ function GiftWrapManager({ raw, onSave, flash }) {
       <Field label="Notice bar at the top of the page (leave blank to hide)">
         <Input value={v.notice} maxLength={200} onChange={e => setV(x => ({ ...x, notice: e.target.value }))} placeholder="e.g. Holiday orders: order by Dec 15 for shipping" />
       </Field>
-      <Field label="Design assistant: most designs per day, whole site" hint="Each design costs a few cents. Each visitor can also make up to 6 an hour / 15 a day. Leave blank for 150.">
+      <Field label="Design assistant: tries per design" hint="How many versions a customer can make for each design. Adding one to the cart gives their next design fresh tries — so 6 designs in one order get this many tries each.">
+        <Input type="number" min={1} max={10} value={v.tries} onChange={e => setV(x => ({ ...x, tries: e.target.value }))} placeholder={String(TRIES_DEFAULT)} style={{ maxWidth: 160 }} />
+      </Field>
+      <Field label="Design assistant: most designs per day, whole site" hint="Each design costs a few cents. Leave blank for 150.">
         <Input type="number" min={0} max={5000} value={v.dailyCap} onChange={e => setV(x => ({ ...x, dailyCap: e.target.value }))} placeholder="150" style={{ maxWidth: 160 }} />
       </Field>
 

@@ -20,6 +20,7 @@ const routes = {
   'generate-wrap-art':   () => import('./_handlers/generate-wrap-art.js'),
   'wrap-tile-preview':   () => import('./_handlers/wrap-tile-preview.js'),
   'generate-wrap-mockup': () => import('./_handlers/generate-wrap-mockup.js'),
+  'wrap-carted':         () => import('./_handlers/wrap-carted.js'),
   'push-config':         () => import('./_handlers/push-config.js'),
   'get-downloads':       () => import('./_handlers/get-downloads.js'),
   'health':              () => import('./_handlers/health.js'),

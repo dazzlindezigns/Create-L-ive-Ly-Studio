@@ -1,10 +1,10 @@
-import crypto from 'crypto'
 import { db, requireMethod, requireAdmin, HttpError, APP_URL } from '../_lib/core.js'
 import { GIFT_WRAP } from '../../src/brand.js'
-import { wrapSettings, nameLabel, PHOTO_STYLES, withoutNamePlaceholder, letteringFor } from '../../src/lib/giftWrap.js'
+import { MAX_CART, wrapSettings, nameLabel, PHOTO_STYLES, withoutNamePlaceholder, letteringFor } from '../../src/lib/giftWrap.js'
 import { storageUrlsOnly } from '../_lib/validate.js'
 import { generateWrapImage, hasWrapEngine } from '../_lib/wrapImage.js'
 import { storeWrapArt } from '../_lib/wrapFiles.js'
+import { visitorHash } from '../_lib/visitor.js'
 
 // Gift wrap design assistant (public, /gift-wrap): makes ONE full-bleed portrait (2:3) sheet of wrapping-paper
 // art — printed the full width of the paper (layout 'sheet' in src/lib/wrapRender.js). Three modes:
@@ -18,8 +18,6 @@ import { storeWrapArt } from '../_lib/wrapFiles.js'
 // (api/_lib/wrapFiles.js). wrap_designs keeps both; create-wrap-order only accepts art listed there.
 const MAX_PROMPT = 4000
 const TIME_BUDGET_MS = Number(process.env.WRAP_TIME_BUDGET_MS) > 0 ? Number(process.env.WRAP_TIME_BUDGET_MS) : 270000 // under vercel.json's 300 s
-const PER_HOUR = 1000     // per visitor — TEMPORARILY lifted (owner placing a real order); put back to 10
-const PER_DAY = 1000      // per visitor — TEMPORARILY lifted; put back to 30
 const DAILY_DEFAULT = 150 // whole site (settings.gift_wrap.dailyCap overrides) — keeps the image bill predictable
 
 export default async function handler(req, res) {
@@ -51,22 +49,31 @@ export default async function handler(req, res) {
   const lettering = letteringFor(b.font) // how the name is drawn: a picked style is followed; 'auto' = any style (their description decides)
   const background = GIFT_WRAP.backgrounds.find(([n]) => n === b.background)?.[0] || ''
 
-  // Limits: a few designs per visitor per hour/day, and a daily total for the whole site. A signed-in admin
-  // (her, testing designs) skips them; customers' pages send no session, so they never do.
+  // Limits (a signed-in admin — her, testing — skips them; customers' pages send no session, so they never do):
+  //  - tries per design: `wrap.tries` versions per visitor, counted from the last design they added to the cart
+  //    (wrap-carted marks it), so someone ordering 6 designs gets a fresh set of tries for each one;
+  //  - safety caps per visitor (enough for a full cart of designs) and a daily total for the whole site.
   const isAdmin = req.headers.authorization ? await requireAdmin(req).then(() => true, () => false) : false
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim()
-  const ipHash = crypto.createHash('sha256').update(`${ip}|${process.env.CRON_SECRET || 'wrap'}`).digest('hex').slice(0, 32)
+  const ipHash = visitorHash(req)
   const since = (h) => new Date(Date.now() - h * 3600000).toISOString()
-  const count = async (h, mine) => {
-    let q = supabase.from('wrap_designs').select('id', { count: 'exact', head: true }).gte('created_at', since(h))
+  const count = async (from, mine) => {
+    let q = supabase.from('wrap_designs').select('id', { count: 'exact', head: true }).gt('created_at', from)
     if (mine) q = q.eq('ip_hash', ipHash)
     const { count: n, error } = await q
     if (error) throw new HttpError(500, error.message)
     return n || 0
   }
-  if (!isAdmin && await count(1, true) >= PER_HOUR) throw new HttpError(429, 'You’ve made a lot of designs this hour — pick your favorite, or try again a little later')
-  if (!isAdmin && await count(24, true) >= PER_DAY) throw new HttpError(429, 'You’ve reached today’s design limit — pick your favorite, or come back tomorrow')
-  if (!isAdmin && await count(24, false) >= (Number(raw.dailyCap) > 0 ? Number(raw.dailyCap) : DAILY_DEFAULT)) throw new HttpError(429, 'The design assistant is very busy today — please try again tomorrow')
+  let used = 0
+  if (!isAdmin) {
+    const { data: last, error: lastErr } = await supabase.from('wrap_designs').select('carted_at').eq('ip_hash', ipHash)
+      .not('carted_at', 'is', null).gte('carted_at', since(24)).order('carted_at', { ascending: false }).limit(1)
+    // Until the carted_at migration (20261205000000) runs, only the safety caps below apply.
+    used = lastErr ? 0 : await count(last?.[0]?.carted_at || since(24), true)
+    if (used >= wrap.tries) throw new HttpError(429, `You’ve used all ${wrap.tries} tries for this design. Pick your favorite version and add it to your cart — your next design gets ${wrap.tries} fresh tries.`)
+    if (await count(since(1), true) >= wrap.tries * 6) throw new HttpError(429, 'You’ve made a lot of designs this hour — add your favorites to the cart, or try again a little later')
+    if (await count(since(24), true) >= wrap.tries * MAX_CART + 10) throw new HttpError(429, 'You’ve reached today’s design limit — add your favorites to the cart, or come back tomorrow')
+    if (await count(since(24), false) >= (Number(raw.dailyCap) > 0 ? Number(raw.dailyCap) : DAILY_DEFAULT)) throw new HttpError(429, 'The design assistant is very busy today — please try again tomorrow')
+  }
 
   const images = []
   const attach = async (src, caption) => {
@@ -133,5 +140,5 @@ export default async function handler(req, res) {
   const { data: row, error } = await supabase.from('wrap_designs')
     .insert({ image_url: url, file_path: stored.file, prompt: summary, ip_hash: ipHash, name: label || null, photo_url: photo, photo_style: photo ? photoStyle : null }).select('id').single()
   if (error) throw new HttpError(500, /name|photo|file_path/.test(error.message) ? 'The design assistant is being set up — please try again soon' : error.message)
-  return res.status(200).json({ id: row.id, url, prompt: summary, name: label, font: lettering[0], photo, photoStyle: photo ? photoStyle : null })
+  return res.status(200).json({ id: row.id, url, prompt: summary, name: label, font: lettering[0], photo, photoStyle: photo ? photoStyle : null, triesLeft: isAdmin ? null : Math.max(0, wrap.tries - used - 1) })
 }
