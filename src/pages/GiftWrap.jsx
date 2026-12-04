@@ -326,7 +326,7 @@ function Builder({ d, set, wrap, settings }) {
   return (
     <div className="wrap-cols no-save" ref={colsRef} onContextMenu={e => { if (e.target.tagName === 'IMG' || e.target.tagName === 'CANVAS') noSave(e) }}>
       <div className="wrap-preview">
-        <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} />
+        <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} sample={d.path === 'style' ? sample : null} />
       </div>
 
       <form onSubmit={checkout} style={{ ...ui.card, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
@@ -553,7 +553,7 @@ function Builder({ d, set, wrap, settings }) {
       {inView && <button type="button" className="hide-desktop" onClick={() => setPreviewOpen(true)} style={s.previewFab}>👀 See preview</button>}
       {previewOpen && (
         <Modal title="Your preview" onClose={() => setPreviewOpen(false)}>
-          <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} />
+          <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} sample={d.path === 'style' ? sample : null} />
         </Modal>
       )}
     </div>
@@ -571,10 +571,9 @@ const Step = ({ n, title, optional, children }) => (
 )
 const Line = ({ k, v }) => <div style={s.line}><span>{k}</span><span>{v}</span></div>
 
-// Live preview, drawn from the recipe by the same code as her print file: a product-photo style gift scene
-// (src/lib/wrapScene.js — the box and roll wrapped in the exact pattern at real size),
-// the exact full sheet, and a close-up at the pattern's real scale.
-function WrapPreview({ d, mockup, onRetry }) {
+// Live preview: "On a gift" (a styled photo from generate-wrap-mockup), then the exact full sheet and a close-up,
+// drawn from the recipe by the same code as her print file. Before any art exists it shows the picked style instead.
+function WrapPreview({ d, mockup, onRetry, sample }) {
   const [tab, setView] = useState('gift')
   // "On a gift" is a styled photo the design assistant makes of its own designs; otherwise start on the exact sheet.
   const hasGift = !!d.artId
@@ -603,6 +602,27 @@ function WrapPreview({ d, mockup, onRetry }) {
     return () => { cancelled = true; clearTimeout(t) }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
+
+  // Nothing made yet: say so (and show the style they picked) instead of a blank sheet.
+  if (!d.art) return (
+    <div style={ui.card}>
+      <div style={{ ...ui.eyebrow, marginBottom: 12 }}>Your preview</div>
+      {sample?.image ? (
+        <>
+          <img src={sample.image} alt={`${sample.name} — the style you picked`} style={{ ...s.giftPic, aspectRatio: '1', objectFit: 'cover', opacity: 0.9 }} />
+          <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
+            You picked <strong>{sample.name}</strong>. Tap <strong>✨ Create my design</strong> to make your version{d.name ? <> with <strong>{d.name}</strong></> : ''} — it shows here in a minute or two, and nothing is ordered yet.
+          </div>
+        </>
+      ) : (
+        <div style={{ ...s.giftPic, aspectRatio: '3 / 4', background: 'var(--card2)', boxShadow: 'none', border: '1.5px dashed var(--border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24, textAlign: 'center' }}>
+          <div style={{ fontSize: 34 }} aria-hidden="true">🎁</div>
+          <div style={{ fontWeight: 700 }}>Your design will show here</div>
+          <div style={ui.hint}>{d.path === 'style' ? 'Pick a design, then tap ✨ Create my design.' : 'Fill in your idea, then tap ✨ Create my design.'}</div>
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <div className="no-save" style={ui.card} onContextMenu={noSave} onDragStart={noSave}>
@@ -637,7 +657,6 @@ function WrapPreview({ d, mockup, onRetry }) {
       {loadErr && <div style={ui.error}>{loadErr}</div>}
       <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
         {view === 'sheet' ? <><strong>{size.label}</strong> — this is the exact print.</> : view === 'close' ? <>A 12 × 12 in close-up{d.layout === 'sheet' && d.art ? ' — at real size' : <> — the pattern repeats every <strong>{tileIn} in</strong></>}.</> : <>A styled photo of your design on a gift — “Full sheet” shows exactly what prints.</>}{d.art && view !== 'gift' && <> The “PREVIEW” watermark protects your design and isn’t printed.</>}
-        {!d.art && !d.name && ' Create your design to see it here.'}
       </div>
     </div>
   )
