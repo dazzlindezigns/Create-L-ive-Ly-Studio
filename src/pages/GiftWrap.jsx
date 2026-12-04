@@ -201,6 +201,7 @@ function Builder({ d, set, wrap, settings }) {
 
   const create = async () => {
     if (photo?.status === 'uploading') return setError('Your photo is still uploading — one moment…')
+    if (d.path === 'describe' && photo?.status === 'error') return setError('Your photo didn’t upload — tap it to try again, or remove it')
     if (d.path === 'photo' && !d.photo) return setError('Add their photo first')
     if (d.path === 'photo' && !d.themes?.length && !prompt.trim()) return setError('Pick a theme for the design')
     if (d.path === 'describe' && prompt.trim().length < 8) return setError('Describe your design — the more detail, the better')
@@ -208,7 +209,7 @@ function Builder({ d, set, wrap, settings }) {
     try {
       const r = await api('generate-wrap-art', { body: {
         mode: d.path, sample: d.sample || null, prompt: d.path === 'style' ? '' : prompt, themes: d.path === 'photo' ? d.themes : [],
-        background: d.path === 'style' || (d.path === 'describe' && !descBg) ? null : d.background, photo: d.path === 'photo' ? d.photo : null, photoStyle: d.photoStyle,
+        background: d.path === 'style' || (d.path === 'describe' && !descBg) ? null : d.background, photo: d.path !== 'style' ? d.photo || null : null, photoStyle: d.photoStyle,
         name: d.name, age: d.age, nameMode: 'art', font: d.font, // 'auto' = any style (on Describe, their description decides)
       } })
       const v = { ...r, path: d.path }
@@ -244,6 +245,34 @@ function Builder({ d, set, wrap, settings }) {
     }
   }
   const removePhoto = () => { setPhoto(null); set({ photo: '' }) }
+  // Their photo: required on "Design my own", optional on "Describe your design" (shared upload).
+  const photoField = (required) => (
+    <>
+    <div style={ui.label}>{required ? 'Their photo' : 'Add a photo (optional)'}</div>
+    {!required && <div style={{ ...ui.hint, marginBottom: 6 }}>Want them in the design? Add their photo and say in your description how to show them — e.g. “the girl from my photo in pink pajamas”.</div>}
+    <label style={{ ...s.drop, ...(photo ? { padding: 10 } : {}) }}>
+      <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} style={{ display: 'none' }} />
+      {photo ? (
+        <span style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+          <img src={photo.preview} alt="" style={{ width: 56, height: 56, borderRadius: 10, objectFit: 'cover' }} />
+          <span style={{ minWidth: 0 }}>
+            <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{photo.name}</strong>
+            <span style={ui.hint}>{photo.status === 'uploading' ? 'Uploading…' : photo.status === 'error' ? 'Upload failed — tap to try again' : 'Uploaded ✓ · tap to change'}</span>
+          </span>
+        </span>
+      ) : <span><strong>+ Upload their photo</strong><br /><span style={ui.hint}>A clear, well-lit photo of one person works best</span></span>}
+    </label>
+    {photo && <button type="button" onClick={removePhoto} style={{ ...s.linkBtn, marginTop: 8 }}>Remove photo</button>}
+    {photo?.small && <div style={s.warn}>This photo is on the small side. A larger original gives the design assistant more detail to work with.</div>}
+    {(required || photo) && <div style={{ ...s.choiceGrid, marginTop: 10 }}>
+      {PHOTO_STYLES.map(([k, label, sub]) => (
+        <button key={k} type="button" onClick={() => set({ photoStyle: k })} aria-pressed={d.photoStyle === k} style={{ ...s.choice, ...(d.photoStyle === k ? s.choiceOn : {}) }}>
+          <span style={{ fontWeight: 800 }}>{label}</span><span style={ui.hint}>{sub}</span>
+        </button>
+      ))}
+    </div>}
+    </>
+  )
 
   const checkout = async (e) => {
     e.preventDefault()
@@ -376,28 +405,7 @@ function Builder({ d, set, wrap, settings }) {
 
           {d.path === 'photo' && (
             <div style={{ marginTop: 14 }}>
-              <div style={ui.label}>Their photo</div>
-              <label style={{ ...s.drop, ...(photo ? { padding: 10 } : {}) }}>
-                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} style={{ display: 'none' }} />
-                {photo ? (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
-                    <img src={photo.preview} alt="" style={{ width: 56, height: 56, borderRadius: 10, objectFit: 'cover' }} />
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{photo.name}</strong>
-                      <span style={ui.hint}>{photo.status === 'uploading' ? 'Uploading…' : photo.status === 'error' ? 'Upload failed — tap to try again' : 'Uploaded ✓ · tap to change'}</span>
-                    </span>
-                  </span>
-                ) : <span><strong>+ Upload their photo</strong><br /><span style={ui.hint}>A clear, well-lit photo of one person works best</span></span>}
-              </label>
-              {photo && <button type="button" onClick={removePhoto} style={{ ...s.linkBtn, marginTop: 8 }}>Remove photo</button>}
-              {photo?.small && <div style={s.warn}>This photo is on the small side. A larger original gives the design assistant more detail to work with.</div>}
-              <div style={{ ...s.choiceGrid, marginTop: 10 }}>
-                {PHOTO_STYLES.map(([k, label, sub]) => (
-                  <button key={k} type="button" onClick={() => set({ photoStyle: k })} aria-pressed={d.photoStyle === k} style={{ ...s.choice, ...(d.photoStyle === k ? s.choiceOn : {}) }}>
-                    <span style={{ fontWeight: 800 }}>{label}</span><span style={ui.hint}>{sub}</span>
-                  </button>
-                ))}
-              </div>
+              {photoField(true)}
               <div style={{ marginTop: 12 }}>
                 <div style={ui.label}>Theme</div>
                 <div style={s.pills}>
@@ -425,7 +433,7 @@ function Builder({ d, set, wrap, settings }) {
                 <div style={s.tip} role="note">
                   <strong>The more detail, the better your design.</strong> The design assistant only knows what you tell it, so include:
                   <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                    <li><strong>Who or what</strong> — characters, their skin tone, hair, outfits</li>
+                    <li><strong>Who or what</strong> — characters, their skin tone, hair, outfits (or add their photo below)</li>
                     <li><strong>The theme</strong> — the holiday, birthday or occasion</li>
                     <li><strong>Favorite things</strong> — toys, sports, animals, foods</li>
                     <li><strong>Colors & style</strong> — e.g. pink and gold, cute cartoon, bold and bright</li>
@@ -438,6 +446,7 @@ function Builder({ d, set, wrap, settings }) {
                 placeholder="e.g. Cute cartoon boys with brown skin in red Christmas sweaters and sunglasses, with game controllers, red race cars, Christmas trees and stars" />
               <div style={{ ...ui.hint, display: 'flex', justifyContent: 'space-between' }}><span>Be specific — tap ⓘ for tips{/\bNAME\b/.test(prompt) ? ` · NAME becomes ${d.name ? `“${nameLabel(design)}”` : 'the name below'}` : ''}</span><span>{prompt.length}/4000</span></div>
               {/\bNAME\b/.test(prompt) && !d.name.trim() && <div style={{ ...ui.hint, color: 'var(--warning)', fontWeight: 700 }}>Your description says NAME — type the name below, or those parts will be left out of the design.</div>}
+              <div style={{ marginTop: 14 }}>{photoField(false)}</div>
               {nameFields}
               {backgroundField}
               {makeButton('✨ Create my design')}

@@ -10,7 +10,7 @@ import { storeWrapArt } from '../_lib/wrapFiles.js'
 // art — printed the full width of the paper (layout 'sheet' in src/lib/wrapRender.js). Three modes:
 //   describe — the customer's own description IS the instructions (up to 4000 characters, used as written; a
 //              "NAME" placeholder is replaced with their name, or its sentences dropped when there's no name).
-//              We only add a few must-follow rules after it.
+//              We only add a few must-follow rules after it. An optional photo puts the person into the design.
 //   photo    — their photo (cartoon character or real cut-out) in a themed, polished cartoon tossed pattern.
 //   style    — one of her starting designs recreated with their name swapped in (or names removed).
 // Engines: api/_lib/wrapImage.js (OpenAI gpt-image when OPENAI_API_KEY is set, Gemini otherwise / as fallback).
@@ -40,7 +40,7 @@ export default async function handler(req, res) {
   const description = String(b.prompt || '').replace(/\r/g, '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PROMPT)
   const themes = (Array.isArray(b.themes) ? b.themes : []).filter(t => GIFT_WRAP.themes.includes(t)).slice(0, 6)
   const sample = mode === 'style' ? wrap.samples.find(x => x.key === b.sample) || null : null
-  const photo = mode === 'photo' ? storageUrlsOnly([b.photo], 'order-files')?.[0] || null : null
+  const photo = mode !== 'style' ? storageUrlsOnly([b.photo], 'order-files')?.[0] || null : null
   const photoStyle = PHOTO_STYLES.some(([k]) => k === b.photoStyle) ? b.photoStyle : 'cartoon'
   const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f\u007f"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
   const label = b.nameMode === 'typeset' ? '' : nameLabel({ name: clean(b.name, 40), age: clean(b.age, 10) })
@@ -96,6 +96,9 @@ export default async function handler(req, res) {
   if (mode === 'describe') {
     const theirs = label ? description.replace(/\bNAME\b/g, label) : withoutNamePlaceholder(description)
     brief = `Create personalized gift wrapping paper artwork from the customer's description below. Their description decides the style, characters, colors, layout and density — follow it closely and completely.\n\nCUSTOMER'S DESCRIPTION:\n${theirs}`
+    if (photo) brief += `\n\nTHEIR PHOTO: Feature the person from the attached photo in the design, the way the description asks (outfits, poses, how often). ${photoStyle === 'cutout'
+      ? 'Show them as REAL PHOTO cut-outs: background fully removed, their face and features kept exactly as in the photo, at different sizes among the illustrations.'
+      : 'Draw them as illustrated characters in the design\'s art style, keeping their skin tone, face shape, hair style and hair color recognizable.'} No frames or circles around them.`
   } else if (mode === 'photo') {
     brief = [
       'Create a personalized gift wrapping paper design: a seamless, evenly distributed tossed pattern in a polished, glossy digital cartoon style with expressive faces, clean outlines, soft shading and charming details. Small-scale motifs facing different directions, balanced spacing, no large empty areas, no overcrowding and no visible repetition lines.',

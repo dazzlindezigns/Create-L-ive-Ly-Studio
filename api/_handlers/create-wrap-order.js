@@ -41,7 +41,9 @@ export default async function handler(req, res) {
     design.artName = art.name || ''
     design.layout = 'sheet'
     design.artFile = art.file_path || '' // the clean, unwatermarked art (private); older designs only have image_url
-    if (art.photo_url) { design.photo = art.photo_url; design.photoStyle = art.photo_style || design.photoStyle }
+    // The photo, too: only the one this art was made from (none if it wasn't made from a photo).
+    design.photo = art.photo_url || ''
+    if (art.photo_url) design.photoStyle = art.photo_style || design.photoStyle
   }
   const problem = designProblem(design)
   if (problem) throw new HttpError(400, problem)

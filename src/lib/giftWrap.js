@@ -71,7 +71,7 @@ export const sizeOf = (key) => GIFT_WRAP.sizes.find(z => z.key === key) || null
 export const PATHS = [
   ['style', 'Start with a style', 'Pick one of our designs and add a name'],
   ['photo', 'Design my own', 'Upload a photo — we put them into a themed design'],
-  ['describe', 'Describe your design', 'Tell us your idea and we create it'],
+  ['describe', 'Describe your design', 'Tell us your idea (add a photo if you like) and we create it'],
 ]
 
 export const PHOTO_STYLES = [['cartoon', 'Cartoon character', 'Turned into an illustrated character in the design’s style'], ['cutout', 'Real photo cut-out', 'Their real photo with the background removed']]
