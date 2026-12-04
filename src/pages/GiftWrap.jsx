@@ -369,7 +369,7 @@ function Builder({ d, set, wrap, settings }) {
                 ))}
               </div>
               {nameFields}
-              {sample && !sample.print && makeButton(d.name ? '✨ Make it with my name' : '✨ Make this design')}
+              {sample && !sample.print && makeButton(d.name ? '👀 See it with my name' : '👀 See this design')}
               {sample?.print && <div style={{ ...ui.hint, marginTop: 8 }}>That's it — your design is in the preview. {d.name ? 'Your name is added in our lettering; pick the style and color below.' : 'Add a name above if you like.'}</div>}
             </div>
           )}
@@ -611,14 +611,14 @@ function WrapPreview({ d, mockup, onRetry, sample }) {
         <>
           <img src={sample.image} alt={`${sample.name} — the style you picked`} style={{ ...s.giftPic, aspectRatio: '1', objectFit: 'cover', opacity: 0.9 }} />
           <div style={{ ...ui.hint, marginTop: 10, textAlign: 'center' }}>
-            You picked <strong>{sample.name}</strong>. Tap <strong>✨ Create my design</strong> to make your version{d.name ? <> with <strong>{d.name}</strong></> : ''} — it shows here in a minute or two, and nothing is ordered yet.
+            You picked <strong>{sample.name}</strong> (shown with a sample name). Tap <strong>{d.name ? '👀 See it with my name' : '👀 See this design'}</strong> to see your version{d.name ? <> with <strong>{d.name}</strong></> : ''} — it shows here in a minute or two, and nothing is ordered yet.
           </div>
         </>
       ) : (
         <div style={{ ...s.giftPic, aspectRatio: '3 / 4', background: 'var(--card2)', boxShadow: 'none', border: '1.5px dashed var(--border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24, textAlign: 'center' }}>
           <div style={{ fontSize: 34 }} aria-hidden="true">🎁</div>
           <div style={{ fontWeight: 700 }}>Your design will show here</div>
-          <div style={ui.hint}>{d.path === 'style' ? 'Pick a design, then tap ✨ Create my design.' : 'Fill in your idea, then tap ✨ Create my design.'}</div>
+          <div style={ui.hint}>{d.path === 'style' ? 'Pick a design, then tap 👀 See this design.' : 'Fill in your idea, then tap ✨ Create my design.'}</div>
         </div>
       )}
     </div>

@@ -116,7 +116,7 @@ export const nameLabel = (d) => [d.name, d.age].filter(Boolean).join(' · ')
 // What's missing before they can order (null when ready).
 export function designProblem(d) {
   if (!d.size) return 'Pick a paper size'
-  if (!d.art) return d.path === 'style' ? (d.sample ? 'Tap “Make it with my name” to create your design' : 'Pick one of our designs') : d.path === 'photo' && !d.photo ? 'Add their photo' : 'Tap “Create my design” first'
+  if (!d.art) return d.path === 'style' ? (d.sample ? 'Tap “See it with my name” to see your design' : 'Pick one of our designs') : d.path === 'photo' && !d.photo ? 'Add their photo' : 'Tap “Create my design” first'
   // A name drawn into the art can't be changed afterwards — the art has to be made again.
   const label = nameLabel(d)
   if (d.art && d.nameMode === 'art' && label !== (d.artName || '')) return d.artName ? `This design says “${d.artName}” — make a new version for ${label ? `“${label}”` : 'no name'}, or use our exact lettering` : 'This design has no name in it — make a new version, or use our exact lettering'
