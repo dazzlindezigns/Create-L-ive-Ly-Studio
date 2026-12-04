@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { GIFT_WRAP } from '../brand'
-import { designLines, sizeOf } from '../lib/giftWrap'
+import { designLines, sizeOf, wrapItems, designTitle } from '../lib/giftWrap'
 import { drawSheet, drawTile, loadDesignImages, loadFonts, printFile, tileInches, artDpi } from '../lib/wrapRender'
 import { supabase } from '../lib/supabase'
 import { ui, Button } from './ui'
@@ -16,8 +16,14 @@ async function printSource(d) {
 
 // Order page card for Custom Gift Wrap: the design exactly as the customer approved it, and the files to print.
 // Everything is drawn from orders.wrap_design by src/lib/wrapRender.js — the same code their preview used.
+// One card per design (cart orders can have several, each with its own size and rolls).
 export function WrapPrintSection({ order, flash }) {
-  const d = order.wrap_design
+  const items = wrapItems(order)
+  return items.map((d, i) => <WrapDesignCard key={i} order={order} d={d} n={i + 1} count={items.length} flash={flash} />)
+}
+
+function WrapDesignCard({ order, d, n, count, flash }) {
+  const rolls = d.quantity || 1
   const [preview, setPreview] = useState(null)
   const [sharp, setSharp] = useState(null) // design art's pixels per inch at print size
   const [busy, setBusy] = useState('')
@@ -38,10 +44,10 @@ export function WrapPrintSection({ order, flash }) {
       } catch (e) { if (!cancelled) setErr(e.message) }
     })()
     return () => { cancelled = true }
-  }, [order.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [order.id, n]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!d) return null
-  const base = `gift-wrap-${order.id.slice(0, 8)}-${d.size}`
+  const base = `gift-wrap-${order.id.slice(0, 8)}${count > 1 ? `-design${n}` : ''}-${d.size}`
   const save = (blob, name) => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
@@ -66,10 +72,10 @@ export function WrapPrintSection({ order, flash }) {
   return (
     <section style={ui.card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <h2 style={ui.h2}>Print file</h2>
-        <span style={ui.muted}>{size?.label} · {order.quantity || 1} roll{(order.quantity || 1) > 1 ? 's' : ''}</span>
+        <h2 style={ui.h2}>{count > 1 ? `Design ${n} of ${count}` : 'Print file'}</h2>
+        <span style={ui.muted}>{size?.label} · {rolls} roll{rolls > 1 ? 's' : ''}</span>
       </div>
-      <p style={{ ...ui.muted, marginTop: -6 }}>Exactly what they approved — no proof needed. Print it as is.</p>
+      <p style={{ ...ui.muted, marginTop: -6 }}>{count > 1 && <><strong>{designTitle(d)}</strong> · </>}Exactly what they approved — no proof needed. Print it as is.</p>
       {preview ? <img src={preview} alt="Approved design" style={styles.preview} /> : <div style={{ ...styles.preview, aspectRatio: size ? `${size.inches[0]} / ${size.inches[1]}` : '2 / 3' }} />}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
         <Button block loading={busy === 'print'} disabled={!!busy} onClick={() => run('print')}>⬇ Download print file ({size?.label}, {GIFT_WRAP.printDpi} dpi JPG)</Button>
@@ -79,7 +85,7 @@ export function WrapPrintSection({ order, flash }) {
           {d.photo && <a href={d.photo} target="_blank" rel="noreferrer" style={styles.fileLink}>Their photo ↗</a>}
         </div>
       </div>
-      {(order.quantity || 1) > 1 && <div style={{ ...ui.hint, marginTop: 8 }}>Print <strong>{order.quantity}</strong> copies of this file.</div>}
+      {rolls > 1 && <div style={{ ...ui.hint, marginTop: 8 }}>Print <strong>{rolls}</strong> copies of this file.</div>}
       {sharp != null && (
         <div style={{ ...ui.hint, marginTop: 8, color: sharp < 100 ? 'var(--warning)' : undefined, fontWeight: sharp < 100 ? 700 : undefined }}>
           Design sharpness: about <strong>{sharp} dpi</strong> at print size{sharp < 100 ? ' — may look soft up close; upscale it in your print software if you want it crisper.' : sharp < 150 ? ' — good for wrapping paper.' : ' — crisp.'}

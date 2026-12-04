@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, uploadFile } from '../lib/api'
 import { fmt } from '../lib/money'
 import { BRAND, GIFT_WRAP, REFUND_POLICY } from '../brand'
-import { wrapSettings, wrapTotals, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES, letteringFor, typesetFont } from '../lib/giftWrap'
+import { wrapSettings, wrapCartTotals, designTitle, MAX_CART, cleanDesign, designProblem, scaleInches, sizeOf, nameLabel, MAX_ROLLS, PATHS, PHOTO_STYLES, NAME_MODES, letteringFor, typesetFont } from '../lib/giftWrap'
 import { drawTile, drawSheet, loadDesignImages, loadFonts, tileInches } from '../lib/wrapRender'
 import { SiteHeader, SiteFooter } from '../components/SiteChrome'
 import { ui, Button, Field, Input, TextArea, Select, Loading, Modal } from '../components/ui'
@@ -90,7 +90,7 @@ export default function GiftWrap() {
               ['Make it theirs', 'Add their name and age (optional). Make versions until you love it — the preview is exactly what prints.'],
               ['Pick a size & order', `${GIFT_WRAP.finish}: ${wrap.sizes.map(z => `${z.label} — ${fmt(z.price)}`).join(', ')}. We print it just as you approved.`],
             ].map(([t, x], i) => (
-              <div key={t} style={s.step}>
+              <div key={t} style={s.qtyBtn}>
                 <div style={s.stepNum}>{i + 1}</div>
                 <div style={{ fontWeight: 700, marginTop: 8 }}>{t}</div>
                 <p style={{ ...ui.muted, marginTop: 6, lineHeight: 1.55 }}>{x}</p>
@@ -167,6 +167,7 @@ function Builder({ d, set, wrap, settings }) {
   const [previewOpen, setPreviewOpen] = useState(false) // phones: the preview opens in a sheet instead of covering the form
   const [inView, setInView] = useState(false)
   const colsRef = useRef(null)
+  const builderTop = useRef(null)
   useEffect(() => {
     const el = colsRef.current
     if (!el || !('IntersectionObserver' in window)) return setInView(true)
@@ -175,13 +176,34 @@ function Builder({ d, set, wrap, settings }) {
     return () => io.disconnect()
   }, [])
   const [agreed, setAgreed] = useState(false)
+  // The cart: designs added so far, each with its own size and rolls. Kept in this browser (survives leaving
+  // checkout); cleared once paid (QuoteReview). The server checks every design again.
+  const [cart, setCart] = useState(() => { try { const v = JSON.parse(localStorage.getItem('wrap-cart') || '[]'); return Array.isArray(v) ? v.slice(0, MAX_CART) : [] } catch { return [] } })
+  useEffect(() => { try { localStorage.setItem('wrap-cart', JSON.stringify(cart)) } catch { /* storage blocked */ } }, [cart])
+  const [added, setAdded] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const setField = (k) => (e) => setF(p => ({ ...p, [k]: e.target.value }))
 
   const design = cleanDesign(d)
   const problem = designProblem(design) || (photo?.status === 'uploading' ? 'Your photo is still uploading…' : null)
-  const totals = wrapTotals(design, settings, { shipping: f.fulfillment === 'shipping' })
+  // Same design already in the cart (any quantity)?
+  const sig = (x) => JSON.stringify({ ...cleanDesign(x), quantity: 0 })
+  const inCart = cart.some(x => sig(x) === sig(design))
+  const ready = !problem
+  // What's being ordered: the cart, or just this design when nothing was added.
+  const items = cart.length ? cart : ready ? [design] : []
+  const totals = wrapCartTotals(items, settings, { shipping: f.fulfillment === 'shipping' })
+  const addToCart = () => {
+    if (problem) return setError(problem)
+    if (inCart) return setAdded('This design is already in your cart — change its rolls there.')
+    if (cart.length >= MAX_CART) return setError(`Up to ${MAX_CART} designs per order`)
+    setCart(c => [...c, design]); setError('')
+    setAdded(`Added “${designTitle(design, wrap.samples)}” to your cart. Design another below, or check out.`)
+  }
+  const startAnother = () => { set({ art: '', artId: '', artPrompt: '', artName: '', name: '', age: '', quantity: 1, nameMode: 'art' }); setAdded(''); builderTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  const setRolls = (i, n) => setCart(c => c.map((x, j) => j === i ? { ...x, quantity: Math.max(1, Math.min(MAX_ROLLS, n)) } : x))
+  const removeItem = (i) => setCart(c => c.filter((_, j) => j !== i))
   const fee = Number(settings.shop_shipping_fee) || 0
   const sample = wrap.samples.find(x => x.key === d.sample)
   const pathVersions = versions.filter(v => v.path === d.path)
@@ -276,12 +298,12 @@ function Builder({ d, set, wrap, settings }) {
 
   const checkout = async (e) => {
     e.preventDefault()
-    if (problem) return setError(problem)
+    if (!items.length) return setError(problem || 'Add a design to your cart first')
     setBusy(true); setError('')
     try {
       const { url } = await api('create-wrap-order', {
         body: {
-          design: d,
+          designs: items,
           customerName: f.name, customerEmail: f.email, customerPhone: f.phone,
           fulfillment: f.fulfillment, needBy: f.needBy || null, agreed,
           shippingAddress: { street: f.street, street2: f.street2, city: f.city, state: f.state, zip: f.zip },
@@ -358,7 +380,7 @@ function Builder({ d, set, wrap, settings }) {
         <WrapPreview d={design} mockup={d.artId ? mockups[d.artId] : null} onRetry={() => askMockup(d.artId)} sample={d.path === 'style' ? sample : null} />
       </div>
 
-      <form onSubmit={checkout} style={{ ...ui.card, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
+      <form ref={builderTop} onSubmit={checkout} style={{ ...ui.card, scrollMarginTop: 80, display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
         <Step n={1} title="Pick a size">
           <div style={s.choiceGrid}>
             {wrap.sizes.map(z => (
@@ -512,13 +534,53 @@ function Builder({ d, set, wrap, settings }) {
               </div>
             </>
           )}
+          <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <Button type="button" block variant={cart.length ? 'gradient' : 'ghost'} disabled={!ready} onClick={addToCart}>
+              {inCart ? '✓ In your cart' : `🛒 Add to cart${design.quantity > 1 ? ` (${design.quantity} rolls)` : ''}`}
+            </Button>
+            <div style={{ ...ui.hint, textAlign: 'center' }}>{ready ? 'Want more designs in this order? Add this one, then design the next.' : 'Finish your design to add it to your cart.'}</div>
+            {added && (
+              <div style={s.added} role="status">
+                <span>{added}</span>
+                <button type="button" onClick={startAnother} style={s.linkBtn}>+ Design another</button>
+              </div>
+            )}
+          </div>
         </Step>
+
+        {cart.length > 0 && (
+          <section style={s.cart} aria-label="Your cart">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+              <h3 style={{ ...s.h3, margin: 0 }}>🛒 Your cart</h3>
+              <span style={ui.muted}>{cart.length} design{cart.length > 1 ? 's' : ''} · {totals.rolls} roll{totals.rolls > 1 ? 's' : ''}</span>
+            </div>
+            {cart.map((x, i) => (
+              <div key={i} style={s.cartRow}>
+                {x.art ? <img src={x.art} alt="" className="no-save" onContextMenu={noSave} onDragStart={noSave} style={s.cartThumb} /> : <div style={{ ...s.cartThumb, background: 'var(--card2)' }} />}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{designTitle(x, wrap.samples)}</div>
+                  <div style={ui.hint}>{sizeOf(x.size)?.label} · {fmt(totals.lines[i]?.size?.price || 0)} each</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
+                    <button type="button" aria-label="One less roll" onClick={() => setRolls(i, x.quantity - 1)} disabled={x.quantity <= 1} style={s.qtyBtn}>−</button>
+                    <span style={{ minWidth: 22, textAlign: 'center', fontWeight: 800 }} aria-label="Rolls">{x.quantity}</span>
+                    <button type="button" aria-label="One more roll" onClick={() => setRolls(i, x.quantity + 1)} disabled={x.quantity >= MAX_ROLLS} style={s.qtyBtn}>+</button>
+                    <span style={ui.hint}>roll{x.quantity > 1 ? 's' : ''}</span>
+                    <button type="button" onClick={() => removeItem(i)} style={{ ...s.linkBtn, marginLeft: 'auto', color: 'var(--danger)', fontSize: 12 }}>Remove</button>
+                  </div>
+                </div>
+                <div style={{ fontWeight: 800 }}>{fmt(totals.lines[i]?.amount || 0)}</div>
+              </div>
+            ))}
+            {ready && !inCart && <div style={s.warn}>The design you're working on isn't in your cart yet — tap “🛒 Add to cart” above to order it too.</div>}
+            <button type="button" onClick={startAnother} style={{ ...s.linkBtn, alignSelf: 'flex-start' }}>+ Design another</button>
+          </section>
+        )}
 
         <Step n={4} title="Delivery & your details">
           <Field label="Delivery">
             <Select value={f.fulfillment} onChange={setField('fulfillment')} options={[
               { value: 'pickup', label: BRAND.pickupLabel },
-              { value: 'shipping', label: `Ship to me${fee ? (totals.shipping ? ` (+${fmt(fee)})` : ' (free!)') : ''}` },
+              { value: 'shipping', label: `Ship to me${fee ? (totals.items && !totals.shipping ? ' (free!)' : ` (+${fmt(fee)})`) : ''}` },
             ]} />
           </Field>
           {f.fulfillment === 'shipping' && (
@@ -543,17 +605,17 @@ function Builder({ d, set, wrap, settings }) {
         </Step>
 
         <div style={s.totals}>
-          {totals.size ? <Line k={`${totals.size.label} × ${design.quantity}`} v={fmt(totals.items)} /> : <Line k="Pick a size" v="—" />}
+          {items.length ? <Line k={cart.length ? `${cart.length} design${cart.length > 1 ? 's' : ''} · ${totals.rolls} roll${totals.rolls > 1 ? 's' : ''}` : `${totals.lines[0].size?.label} × ${totals.rolls}`} v={fmt(totals.items)} /> : <Line k={design.size ? 'Finish your design' : 'Pick a size'} v="—" />}
           {totals.shipping > 0 && <Line k="Shipping" v={fmt(totals.shipping)} />}
           <div style={{ ...s.line, fontWeight: 800, fontSize: 17, borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 4 }}><span>Total</span><span>{fmt(totals.total)}</span></div>
         </div>
         <label style={s.agree}>
           <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} required style={{ marginTop: 3 }} />
-          <span>I approve this design. I've checked the <strong>spelling, colors and photo</strong>, and I understand it will be <strong>printed exactly as shown in the preview</strong> (colors can look slightly different on paper than on screens). Custom gift wrap is made just for me, so it's <strong>final sale</strong>. Any photo I upload is mine to use.</span>
+          <span>I approve {items.length > 1 ? 'these designs' : 'this design'}. I've checked the <strong>spelling, colors and photo</strong>, and I understand it will be <strong>printed exactly as shown in the preview</strong> (colors can look slightly different on paper than on screens). Custom gift wrap is made just for me, so it's <strong>final sale</strong>. Any photo I upload is mine to use.</span>
         </label>
         {error && <div style={ui.error}>{error}</div>}
-        <Button type="submit" block loading={busy} disabled={Boolean(problem) || !agreed}>
-          {problem && problem !== 'Pick a paper size' ? problem : !totals.size ? 'Pick a size to continue' : `Approve & pay ${fmt(totals.total)} →`}
+        <Button type="submit" block loading={busy} disabled={!items.length || !agreed}>
+          {items.length ? `Approve & pay ${fmt(totals.total)} →` : problem === 'Pick a paper size' ? 'Pick a size to continue' : problem}
         </Button>
         <div style={{ ...ui.hint, textAlign: 'center' }}>{REFUND_POLICY.custom} By ordering you agree to our <Link to="/terms" target="_blank">Terms</Link> and <Link to="/privacy" target="_blank">Privacy Policy</Link>.</div>
       </form>
@@ -674,6 +736,11 @@ function WrapPreview({ d, mockup, onRetry, sample }) {
 const s = {
   giftPic: { width: '100%', display: 'block', borderRadius: 12, boxShadow: '0 10px 30px rgba(53,44,48,0.12)' },
   spinner: { width: 34, height: 34, borderRadius: '50%', border: '3px solid var(--border)', borderTopColor: 'var(--primary)', animation: 'spin 0.9s linear infinite' },
+  added: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderRadius: 12, background: 'rgba(76,145,104,0.1)', color: 'var(--success)', fontSize: 13, fontWeight: 700 },
+  cart: { display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderRadius: 16, border: '1.5px solid var(--primary)', background: 'var(--card2)' },
+  cartRow: { display: 'flex', gap: 12, alignItems: 'flex-start', padding: 10, borderRadius: 12, background: '#fff', border: '1px solid var(--border)' },
+  cartThumb: { width: 60, height: 60, borderRadius: 8, objectFit: 'cover', flexShrink: 0, border: '1px solid var(--border)' },
+  qtyBtn: { font: 'inherit', width: 30, height: 30, minWidth: 30, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', border: '1.5px solid var(--border)', background: '#fff', fontWeight: 800, cursor: 'pointer', lineHeight: 1, padding: 0 },
   notice: { background: 'var(--dark)', color: '#fff', textAlign: 'center', fontSize: 12.5, fontWeight: 700, letterSpacing: '0.04em', padding: '9px 16px' },
   cover: { width: '100%', height: 'auto', display: 'block', borderRadius: 22, boxShadow: '0 18px 44px rgba(148,82,103,0.18)', border: '1px solid var(--border)' },
   newPill: { display: 'inline-block', background: 'var(--primary)', color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', padding: '4px 10px', borderRadius: 50 },

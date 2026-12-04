@@ -6,6 +6,7 @@ import { round2 } from './money.js'
 import { GIFT_WRAP } from '../brand.js'
 
 export const MAX_ROLLS = 20
+export const MAX_CART = 10 // designs in one gift wrap order
 export const MAX_SAMPLES = 12
 
 const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -142,6 +143,25 @@ export function designLines(d) {
     ['Layout', d.layout === 'tile' ? scale && `Pattern repeats every ${scale[2]} in (${scale[1].toLowerCase()})` : across > 1 ? `Design ${Math.round(24 / across)} in wide, ${across} across the paper` : 'One design the full width of the paper'],
   ].filter(([, v]) => v)
 }
+
+// Several designs in one order (the cart): each design's rolls × its size price, then one shipping fee for the
+// whole order (free over her threshold). `lines` = [{ size, qty, amount }] in cart order.
+export function wrapCartTotals(designs, settings = {}, { shipping = false } = {}) {
+  const sizes = wrapSettings(settings).sizes
+  const lines = (designs || []).map(d => { const size = sizes.find(z => z.key === d.size); return { size, qty: d.quantity, amount: size ? round2(size.price * d.quantity) : 0 } })
+  const items = round2(lines.reduce((t, l) => t + l.amount, 0))
+  const rolls = lines.reduce((t, l) => t + l.qty, 0)
+  const fee = Math.max(0, Number(settings.shop_shipping_fee) || 0)
+  const freeOver = Number(settings.shop_free_shipping_over) || 0
+  const ship = shipping && items > 0 && fee > 0 && !(freeOver > 0 && items >= freeOver) ? round2(fee) : 0
+  return { lines, items, rolls, shipping: ship, total: round2(items + ship) }
+}
+
+// The designs on an order: orders.wrap_design is a list (cart orders) or one recipe (older orders).
+export const wrapItems = (order) => { const w = order?.wrap_design; return Array.isArray(w) ? w : w ? [{ ...w, quantity: w.quantity || order.quantity || 1 }] : [] }
+
+// Short name for a design in the cart / order: its name, else where it came from.
+export const designTitle = (d, samples = []) => nameLabel(d) || (d.path === 'style' ? samples.find(x => x.key === d.sample)?.name || 'Our design' : d.path === 'photo' ? 'Their photo design' : 'Their described design')
 
 // Price: rolls × size price, plus flat shipping (free over her threshold) when shipped.
 export function wrapTotals(d, settings = {}, { shipping = false } = {}) {
