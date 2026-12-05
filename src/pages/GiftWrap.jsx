@@ -93,7 +93,7 @@ export default function GiftWrap() {
               ['Make it theirs', 'Add their name and age (optional). Make versions until you love it — the preview is exactly what prints.'],
               ['Pick a size & order', `${GIFT_WRAP.finish}: ${wrap.sizes.map(z => `${z.label} — ${fmt(z.price)}`).join(', ')}. We print it just as you approved.`],
             ].map(([t, x], i) => (
-              <div key={t} style={s.qtyBtn}>
+              <div key={t} style={s.step}>
                 <div style={s.stepNum}>{i + 1}</div>
                 <div style={{ fontWeight: 700, marginTop: 8 }}>{t}</div>
                 <p style={{ ...ui.muted, marginTop: 6, lineHeight: 1.55 }}>{x}</p>
