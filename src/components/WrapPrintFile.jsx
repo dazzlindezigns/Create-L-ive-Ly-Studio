@@ -2,16 +2,23 @@ import { useState, useEffect } from 'react'
 import { GIFT_WRAP } from '../brand'
 import { designLines, sizeOf, wrapItems, designTitle } from '../lib/giftWrap'
 import { drawSheet, drawTile, loadDesignImages, loadFonts, printFile, tileInches, artDpi } from '../lib/wrapRender'
-import { supabase } from '../lib/supabase'
+import { api } from '../lib/api'
 import { ui, Button } from './ui'
 
 // The clean design file (private wrap-files bucket) for printing — customers only ever saw a watermarked
-// preview (`d.art`). Older orders, made before files were private, just have `d.art`.
-async function printSource(d) {
-  if (!d.artFile) return d
-  const { data, error } = await supabase.storage.from('wrap-files').createSignedUrl(d.artFile, 3600)
-  if (error || !data?.signedUrl) throw new Error('The clean design file couldn’t be opened — sign in again and reload')
-  return { ...d, art: data.signedUrl }
+// preview (`d.art`, order-files/wrap-preview/…). The server finds the clean file (api/_handlers/wrap-print-files.js),
+// even when the order is missing its path. Never print the watermarked preview: if no clean file is found, say so.
+// Older orders, made before files were private, have a clean public `d.art` (no wrap-preview in it).
+const cleanFiles = {} // orderId → promise of [{ url, path } | null]
+const isPreview = (u) => typeof u === 'string' && /\/wrap-preview\//.test(u)
+async function printSource(order, d, n) {
+  if (!cleanFiles[order.id]) cleanFiles[order.id] = api('wrap-print-files', { auth: true, body: { orderId: order.id } }).then(r => r.files || [])
+  let files
+  try { files = await cleanFiles[order.id] } catch (e) { delete cleanFiles[order.id]; throw new Error(`The clean print file couldn’t be loaded — ${e.message}. Reload to try again.`) }
+  const f = files[n - 1]
+  if (f?.url) return { ...d, art: f.url }
+  if (isPreview(d.art)) { delete cleanFiles[order.id]; throw new Error('The clean (no watermark) print file for this design couldn’t be found, so nothing was downloaded. Don’t print the preview — it has the watermark.') }
+  return d
 }
 
 // Order page card for Custom Gift Wrap: the design exactly as the customer approved it, and the files to print.
@@ -37,7 +44,7 @@ function WrapDesignCard({ order, d, n, count, flash }) {
     ;(async () => {
       try {
         await loadFonts()
-        const src = await printSource(d)
+        const src = await printSource(order, d, n)
         if (!cancelled) setCleanArt(src.art)
         const imgs = await loadDesignImages(src)
         if (!cancelled) { setPreview(drawSheet(d, imgs, 300 / (size?.inches[0] || 24)).toDataURL('image/jpeg', 0.85)); setSharp(artDpi(d, imgs)) }
@@ -56,7 +63,7 @@ function WrapDesignCard({ order, d, n, count, flash }) {
     setBusy(what); setErr('')
     try {
       await loadFonts()
-      const imgs = await loadDesignImages(await printSource(d))
+      const imgs = await loadDesignImages(await printSource(order, d, n))
       if (what === 'print') {
         const out = await printFile(d, imgs)
         save(out.blob, `${base}-${out.dpi}dpi.jpg`)
@@ -81,7 +88,7 @@ function WrapDesignCard({ order, d, n, count, flash }) {
         <Button block loading={busy === 'print'} disabled={!!busy} onClick={() => run('print')}>⬇ Download print file ({size?.label}, {GIFT_WRAP.printDpi} dpi JPG)</Button>
         <div style={ui.row}>
           <Button small variant="ghost" loading={busy === 'tile'} disabled={!!busy} onClick={() => run('tile')}>Pattern tile (PNG)</Button>
-          {(cleanArt || d.art) && <a href={cleanArt || d.art} target="_blank" rel="noreferrer" style={styles.fileLink}>Design art ↗</a>}
+          {cleanArt && !isPreview(cleanArt) && <a href={cleanArt} target="_blank" rel="noreferrer" style={styles.fileLink}>Design art (clean) ↗</a>}
           {d.photo && <a href={d.photo} target="_blank" rel="noreferrer" style={styles.fileLink}>Their photo ↗</a>}
         </div>
       </div>

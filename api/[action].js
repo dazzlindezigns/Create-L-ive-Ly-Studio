@@ -21,6 +21,7 @@ const routes = {
   'wrap-tile-preview':   () => import('./_handlers/wrap-tile-preview.js'),
   'generate-wrap-mockup': () => import('./_handlers/generate-wrap-mockup.js'),
   'wrap-carted':         () => import('./_handlers/wrap-carted.js'),
+  'wrap-print-files':    () => import('./_handlers/wrap-print-files.js'),
   'push-config':         () => import('./_handlers/push-config.js'),
   'get-downloads':       () => import('./_handlers/get-downloads.js'),
   'health':              () => import('./_handlers/health.js'),

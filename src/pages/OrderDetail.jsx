@@ -19,6 +19,9 @@ const STAGE_EMAILS = { in_production: 'In production', ready_for_pickup: 'Ready 
 const isPaid = (o) => Boolean(o.balance_paid) || (Number(o.price) > 0 && Number(o.amount_paid) >= Number(o.price) - 0.009)
 const openPdf = (o) => window.open(`/quote/${o.id}?print=1`, '_blank')
 
+// Gift wrap previews are watermarked (not for printing) — the print card above has the clean file, so leave them out.
+const customerFiles = (order) => (order.image_urls || []).filter(u => !/\/wrap-preview\//.test(u))
+
 export default function OrderDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -261,7 +264,7 @@ function ItemsSection({ order, payments, flash, onRecordPayment, onRefund, sendS
       <div style={{ ...styles.line, borderBottom: 'none', fontWeight: 800, fontSize: 15 }}><span>Total</span><span>{fmt(order.price)}</span></div>
 
       {order.notes && <><div style={{ ...ui.label, marginTop: 12 }}>Customer note</div><p style={styles.pre}>{order.notes}</p></>}
-      {order.image_urls?.length > 0 && <><div style={{ ...ui.label, marginTop: 12 }}>Customer files</div><FileGrid urls={order.image_urls} /></>}
+      {customerFiles(order).length > 0 && <><div style={{ ...ui.label, marginTop: 12 }}>Customer files</div><FileGrid urls={customerFiles(order)} /></>}
 
       <div style={{ ...styles.payBox, ...(paid ? styles.payBoxPaid : {}) }}>
         {paid
@@ -298,10 +301,10 @@ function RequestSection({ order }) {
       </dl>
       {order.description && <p style={styles.pre}>{order.description}</p>}
       {order.notes && <><div style={{ ...ui.label, marginTop: 12 }}>Customer notes</div><p style={styles.pre}>{order.notes}</p></>}
-      {order.image_urls?.length > 0 && (
+      {customerFiles(order).length > 0 && (
         <>
           <div style={{ ...ui.label, marginTop: 12 }}>Customer files</div>
-          <FileGrid urls={order.image_urls} />
+          <FileGrid urls={customerFiles(order)} />
         </>
       )}
     </section>
