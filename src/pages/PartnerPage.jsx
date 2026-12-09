@@ -55,9 +55,19 @@ export default function PartnerPage() {
         <Stat n={fmt(d.totals.paid)} label="Paid to you" />
       </section>
 
-      {d.products.length > 0 && (
+      {(d.products.length > 0 || d.giftWrap) && (
         <section style={ui.card}>
           <h2 style={ui.h2}>Share a product</h2>
+          {d.giftWrap && (
+            <div style={styles.product}>
+              <img src={d.giftWrap.image} alt="" style={styles.thumb} />
+              <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>
+                {d.giftWrap.name}{d.giftWrap.badge && <span style={styles.badge}>{d.giftWrap.badge}</span>}
+                <span style={{ display: 'block', fontSize: 12, fontWeight: 400, color: 'var(--muted)' }}>They design it, you earn on every roll</span>
+              </span>
+              <Button small variant="ghost" onClick={() => share(`${d.siteUrl}${d.giftWrap.path}?ref=${d.code}`, `${d.giftWrap.name} link copied`)}>Share</Button>
+            </div>
+          )}
           {d.products.map(p => (
             <div key={p.id} style={styles.product}>
               {p.image ? <img src={p.image} alt="" style={styles.thumb} /> : <div style={styles.thumb} />}
@@ -147,6 +157,7 @@ const styles = {
   stat: { ...ui.card, padding: '10px 12px' },
   statLabel: { fontSize: 10, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: 2 },
   product: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--border)' },
+  badge: { marginLeft: 6, fontSize: 10, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: '#fff', background: 'var(--primary)', borderRadius: 999, padding: '2px 7px', verticalAlign: 'middle' },
   thumb: { width: 44, height: 44, borderRadius: 8, objectFit: 'cover', background: 'var(--card2)', flexShrink: 0 },
   row: { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 14 },
 }
