@@ -1086,9 +1086,12 @@ function DiscountCodes({ codes, reload, flash }) {
     if (!n.code.trim() || !(Number(n.discount_value) > 0)) return flash('Code and value are required', 'error')
     const row = {
       code: n.code.trim().toUpperCase(), discount_type: n.discount_type, discount_value: Number(n.discount_value),
-      min_order: Number(n.min_order) > 0 ? round2(n.min_order) : null,
       max_uses: n.max_uses ? parseInt(n.max_uses, 10) : null, expires_at: n.expires_at ? new Date(n.expires_at + 'T23:59:59').toISOString() : null,
     }
+    // Only send a minimum when one is set (or the code already had one), so codes still save on databases
+    // that haven't added the min_order column yet (20261025000000_refunds_and_code_minimums.sql).
+    const had = (codes || []).find(c => c.id === editing)
+    if (Number(n.min_order) > 0 || Number(had?.min_order) > 0) row.min_order = Number(n.min_order) > 0 ? round2(n.min_order) : null
     const { error } = editing
       ? await supabase.from('discount_codes').update(row).eq('id', editing)
       : await supabase.from('discount_codes').insert(row)
