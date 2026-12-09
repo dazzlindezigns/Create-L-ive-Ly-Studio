@@ -52,3 +52,19 @@ export function refundable(payments = []) {
   const card = round2(list.filter(x => x.card).reduce((s, x) => s + x.left, 0))
   return { list, total, card, other: round2(total - card) }
 }
+
+// Invoice / quote discount (Calculator → create-invoice), on the whole invoice or selected lines.
+// d = { type: 'percent'|'fixed', value, lines: [line indexes] (empty/missing = every line), label }
+// Returns { amount, line } — `line` is a negative line item added to the invoice — or null.
+export function invoiceDiscount(lines, d) {
+  const value = Number(d?.value) || 0
+  if (!d || value <= 0 || !lines?.length) return null
+  const pick = Array.isArray(d.lines) && d.lines.length ? lines.filter((_, i) => d.lines.includes(i)) : lines
+  const base = round2(pick.reduce((s, l) => s + l.qty * l.unitPrice, 0))
+  const amount = d.type === 'fixed' ? round2(Math.min(value, base)) : round2(base * Math.min(value, 100) / 100)
+  if (!(amount > 0)) return null
+  const what = d.type === 'fixed' ? `${fmt(value)} off` : `${value}% off`
+  const on = pick.length < lines.length ? ` ${pick.map(l => l.description).join(', ')}` : ''
+  const label = String(d.label || '').trim().slice(0, 60) || 'Discount'
+  return { amount, line: { description: `${label} (${what}${on})`.slice(0, 300), qty: 1, unitPrice: -amount, discount: true } }
+}

@@ -1,8 +1,9 @@
 import { db, HttpError } from './core.js'
-import { cartTotals, discountAmount, lineFormat, unitPrice, offersDigital, resolveOptions, asksUse, digitalFiles } from '../../src/lib/cart.js'
+import { cartTotals, codeScope, discountAmount, lineFormat, unitPrice, offersDigital, resolveOptions, asksUse, digitalFiles } from '../../src/lib/cart.js'
 import { round2, fmt } from '../../src/lib/money.js'
 import { cleanDesign, wrapLine, MAX_CART } from '../../src/lib/giftWrap.js'
 import { checkDesign } from './wrapCheck.js'
+import { COLLECTIONS, GIFT_WRAP } from '../../src/brand.js'
 
 export { discountAmount }
 
@@ -111,7 +112,7 @@ export async function priceCart(items, code, opts = {}) {
     discount = found.row
   }
 
-  const totals = cartTotals(lines.map(l => ({ ...l, business: l.use === 'business' })), {
+  const totals = cartTotals(lines.map(l => ({ ...l, business: l.use === 'business', collection: products.find(x => x.id === l.productId)?.collection })), {
     stackTiers: opts.stackTiers,
     code: discount,
     shippingFee: opts.shippingFee || 0,
@@ -120,6 +121,9 @@ export async function priceCart(items, code, opts = {}) {
   })
   if (totals.codeShort) {
     throw new HttpError(400, `Code ${discount.code} needs a ${fmt(totals.codeMin)} order — add ${fmt(totals.codeShort)} more, or remove the code`)
+  }
+  if (totals.codeNoMatch) {
+    throw new HttpError(400, `Code ${discount.code} is for ${await scopeLabel(discount.applies_to)} — none of those are in your cart`)
   }
   return { lines, discount, license: totals.licenseFee ? opts.license : null, ...totals }
 }
@@ -130,4 +134,19 @@ export async function takeFromStock(order) {
     const { error } = await db().rpc('decrement_product_stock', { p_id: l.productId, p_qty: l.quantity })
     if (error) console.error('stock update failed', l.productId, error.message)
   }
+}
+
+// "Gift wrap, the Sticker Bar and Mini Elf Welcome Set" — what a code for selected items covers (customer-facing).
+export async function scopeLabel(appliesTo) {
+  const scope = codeScope(appliesTo)
+  if (!scope) return 'your whole order'
+  const names = []
+  if (scope.products.length) {
+    const { data } = await db().from('products').select('id, name').in('id', scope.products)
+    names.push(...(data || []).map(x => x.name))
+  }
+  names.push(...scope.collections.map(k => COLLECTIONS.find(c => c.key === k)?.name).filter(Boolean))
+  if (scope.giftWrap) names.push(GIFT_WRAP.name)
+  if (!names.length) return 'selected items'
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
 }

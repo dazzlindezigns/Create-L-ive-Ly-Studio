@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { supabase } from '../lib/supabase'
-import { fmt, round2 } from '../lib/money'
+import { fmt, round2, invoiceDiscount } from '../lib/money'
 import { BRAND } from '../brand'
 import Nav from '../components/Nav'
 import { ui, Button, Field, Input, TextArea, Select, useFlash } from '../components/ui'
@@ -46,6 +46,7 @@ function requestPrompt(o) {
 }
 
 const isImageUrl = (u) => /\.(png|jpe?g|webp|gif)$/i.test(u.split('?')[0])
+const blankDiscount = { type: 'percent', value: '', label: '', itemIds: [] } // itemIds empty = every item
 const blankCust = { name: '', email: '', phone: '', title: '', depositType: 'percent', depositAmount: 50, turnaround: '', note: '' }
 
 function loadDraft() {
@@ -72,6 +73,7 @@ function Calculator() {
   const [items, setItems] = useState(draft?.items?.length ? draft.items : [blankItem()])
   const [markup, setMarkup] = useState(draft?.markup ?? 60)
   const [cust, setCust] = useState(draft?.cust || blankCust)
+  const [disc, setDisc] = useState(draft?.disc || blankDiscount)
   const [estimating, setEstimating] = useState(false)
   const [creating, setCreating] = useState(false)
   const [toast, flash] = useFlash()
@@ -79,7 +81,7 @@ function Calculator() {
 
   useEffect(() => {
     if (orderId) return // the order itself is the saved state
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ description, items, markup, cust })) } catch {}
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ description, items, markup, cust, disc })) } catch {}
   }, [orderId, description, items, markup, cust])
 
 
@@ -149,10 +151,15 @@ function Calculator() {
     return { it, cost, unit, price: round2(unit * (Number(it.qty) || 0)) }
   })
   const totalCost = rows.reduce((s, r) => s + r.cost.total, 0)
-  const totalPrice = rows.reduce((s, r) => s + r.price, 0)
-  const profit = totalPrice - totalCost
 
-  const invoiceLines = rows.filter(r => r.it.name && r.it.qty > 0).map(r => ({ description: r.it.name, qty: Number(r.it.qty), unitPrice: r.unit }))
+  const billed = rows.filter(r => r.it.name && r.it.qty > 0)
+  const invoiceLines = billed.map(r => ({ description: r.it.name, qty: Number(r.it.qty), unitPrice: r.unit }))
+  // Discount on the whole invoice, or only the items she ticks (the server works it out the same way).
+  const pickedIds = disc.itemIds.filter(id => billed.some(r => r.it.id === id))
+  const discountReq = Number(disc.value) > 0 ? { type: disc.type, value: Number(disc.value), label: disc.label, lines: billed.map((r, i) => pickedIds.includes(r.it.id) ? i : -1).filter(i => i >= 0) } : null
+  const discount = invoiceDiscount(invoiceLines, discountReq)
+  const totalPrice = rows.reduce((s, r) => s + r.price, 0) - (discount?.amount || 0)
+  const profit = totalPrice - totalCost
 
   const create = async (send) => {
     if (!invoiceLines.length) return flash('Add at least one item with a name', 'error')
@@ -165,6 +172,7 @@ function Calculator() {
           customerName: cust.name, customerEmail: cust.email, customerPhone: cust.phone, title: cust.title,
           depositType: cust.depositType, depositAmount: cust.depositAmount, turnaround: cust.turnaround, note: cust.note,
           lines: invoiceLines,
+          discount: discountReq,
           internal: { markup, items: items.map(({ id, ...rest }) => rest), totalCost: round2(totalCost) },
         },
       })
@@ -178,7 +186,7 @@ function Calculator() {
     if (orderId) return navigate('/dashboard/calculator')
     if (!confirm('Clear the calculator?')) return
     setDescription(''); setImages([]); setItems([blankItem()])
-    setCust(blankCust)
+    setCust(blankCust); setDisc(blankDiscount)
   }
 
   return (
@@ -269,6 +277,27 @@ function Calculator() {
               <input type="range" min={0} max={300} step={5} value={markup} onChange={e => setMarkup(Number(e.target.value))} style={{ width: '100%', accentColor: 'var(--primary)' }} />
             </Field>
           </div>
+          <div style={styles.discBox}>
+            <div style={ui.label}>Discount (optional)</div>
+            <div style={ui.row}>
+              <Field label="Type" style={{ maxWidth: 120 }}><Select value={disc.type} onChange={e => setDisc({ ...disc, type: e.target.value })} options={[{ value: 'percent', label: '% off' }, { value: 'fixed', label: '$ off' }]} /></Field>
+              <Field label={disc.type === 'percent' ? '%' : '$'} style={{ maxWidth: 110 }}><Input type="number" min={0} step="0.01" inputMode="decimal" value={disc.value} onChange={e => setDisc({ ...disc, value: e.target.value })} placeholder="0" /></Field>
+              <Field label="Name (optional)"><Input value={disc.label} maxLength={60} onChange={e => setDisc({ ...disc, label: e.target.value })} placeholder="e.g. Returning customer" /></Field>
+            </div>
+            {billed.length > 1 && Number(disc.value) > 0 && (
+              <div style={{ marginTop: 8 }}>
+                <div style={ui.label}>Applies to</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button type="button" onClick={() => setDisc({ ...disc, itemIds: [] })} aria-pressed={!pickedIds.length} style={{ ...styles.pill, ...(!pickedIds.length ? styles.pillOn : {}) }}>All items</button>
+                  {billed.map(r => {
+                    const on = pickedIds.includes(r.it.id)
+                    return <button key={r.it.id} type="button" onClick={() => setDisc({ ...disc, itemIds: on ? pickedIds.filter(x => x !== r.it.id) : [...pickedIds, r.it.id] })} aria-pressed={on} style={{ ...styles.pill, ...(on ? styles.pillOn : {}) }}>{on ? '✓ ' : ''}{r.it.name}</button>
+                  })}
+                </div>
+              </div>
+            )}
+            {discount && <div style={{ ...ui.hint, marginTop: 6, color: 'var(--success)', fontWeight: 700 }}>{discount.line.description}: −{fmt(discount.amount)}</div>}
+          </div>
           <div style={styles.totals}>
             <Stat label="Cost" value={fmt(totalCost)} />
             <Stat label="Price" value={fmt(totalPrice)} big />
@@ -311,7 +340,7 @@ function Calculator() {
         </section>
 
         {/* Print-only invoice */}
-        <PrintInvoice cust={cust} lines={invoiceLines} total={totalPrice} />
+        <PrintInvoice cust={cust} lines={discount ? [...invoiceLines, discount.line] : invoiceLines} total={totalPrice} />
       </div>
       {toast}
       <Nav />
@@ -346,7 +375,7 @@ function PrintInvoice({ cust, lines, total }) {
           {lines.map((l, i) => (
             <tr key={i} style={{ borderBottom: '1px solid #ddd' }}>
               <td style={{ padding: 6 }}>{l.description}</td>
-              <td style={{ padding: 6, textAlign: 'right' }}>{l.qty}</td>
+              <td style={{ padding: 6, textAlign: 'right' }}>{l.discount ? '' : l.qty}</td>
               <td style={{ padding: 6, textAlign: 'right' }}>{fmt(l.unitPrice)}</td>
               <td style={{ padding: 6, textAlign: 'right' }}>{fmt(l.qty * l.unitPrice)}</td>
             </tr>
@@ -373,5 +402,8 @@ const styles = {
   del: { width: 30, height: 30, borderRadius: '50%', border: 'none', background: 'var(--card2)', cursor: 'pointer', color: 'var(--muted)', flexShrink: 0 },
   add: { background: 'none', border: 'none', color: 'var(--secondary)', fontWeight: 700, fontSize: 13, cursor: 'pointer', padding: '4px 0' },
   itemSummary: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 12, padding: '10px 12px', background: 'var(--card2)', borderRadius: 10, fontSize: 13 },
+  discBox: { padding: 12, borderRadius: 12, background: 'var(--card2)', marginBottom: 14 },
+  pill: { padding: '7px 12px', borderRadius: 50, border: '1.5px solid var(--border)', background: 'var(--card)', fontSize: 13, fontWeight: 600, color: 'var(--mid)', cursor: 'pointer' },
+  pillOn: { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#fff' },
   totals: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, alignItems: 'end' },
 }

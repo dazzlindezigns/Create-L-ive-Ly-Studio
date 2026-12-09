@@ -592,12 +592,13 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
   const fee = Number(settings.shop_shipping_fee) || 0
   const freeOver = Number(settings.shop_free_shipping_over) || 0
   const t = cartTotals(
-    lines.map(l => ({ itemTotal: l.total, quantity: l.quantity, bulkEligible: l.product.bulk_pricing_enabled !== false, business: l.use === 'business' })),
+    lines.map(l => ({ itemTotal: l.total, quantity: l.quantity, bulkEligible: l.product.bulk_pricing_enabled !== false, business: l.use === 'business',
+      kind: l.wrap ? 'wrap' : l.format, productId: l.productId, collection: l.product.collection })),
     {
       stackTiers,
       licensePrice: license.price,
       // A partner shopping for themselves gets their discount instead of a code.
-      code: me ? { discount_type: 'percent', discount_value: me.pct } : discount && { discount_type: discount.type, discount_value: discount.value, min_order: discount.minOrder },
+      code: me ? { discount_type: 'percent', discount_value: me.pct } : discount && { discount_type: discount.type, discount_value: discount.value, min_order: discount.minOrder, applies_to: discount.appliesTo },
       shippingFee: hasPhysical && f.fulfillment === 'shipping' ? fee : 0,
       freeShippingOver: freeOver,
     },
@@ -609,7 +610,7 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
   const applyCode = async () => {
     setCodeMsg('')
     const r = await api('validate-discount', { body: { code, subtotal: afterBulk } }).catch(e => ({ valid: false, error: e.message }))
-    if (r.valid) { setDiscount(r); setCodeMsg(r.minOrder ? `${r.code} — on orders of ${fmt(r.minOrder)}+` : `${r.code} applied`) } else { setDiscount(null); setCodeMsg(r.error) }
+    if (r.valid) { setDiscount(r); setCodeMsg([r.appliesLabel ? `${r.code} — for ${r.appliesLabel}` : `${r.code} applied`, r.minOrder ? `on orders of ${fmt(r.minOrder)}+` : ''].filter(Boolean).join(' · ')) } else { setDiscount(null); setCodeMsg(r.error) }
   }
 
   const checkout = async (e) => {
@@ -621,7 +622,7 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
           items: lines.map(l => l.wrap ? { wrap: { ...l.wrap, quantity: l.quantity } } : ({ productId: l.productId, selections: l.selections, quantity: l.quantity, format: l.format, use: l.use || null })),
           wrapApproved: hasWrap && wrapOk,
           // Below a code's minimum the cart already shows full price, so the code isn't sent.
-          discountCode: !me && discount && !t.codeShort ? discount.code : null,
+          discountCode: !me && discount && !t.codeShort && !t.codeNoMatch ? discount.code : null,
           partnerToken: me?.token || null,
           customerName: f.name, customerEmail: f.email, customerPhone: f.phone,
           fulfillment: hasPhysical ? f.fulfillment : 'digital',
@@ -640,7 +641,8 @@ export function CartModal({ lines, settings, stackTiers, shopOpen, onClose, setQ
       <Line k="Subtotal" v={fmt(subtotal)} />
       {stackTier && <Line k={`Stack & Save (${stackTier.pct}% off)`} v={`−${fmt(stackDiscount)}`} green />}
       {me && <Line k={`${PARTNER_PROGRAM.short} discount (${me.pct}%)`} v={`−${fmt(codeDiscount)}`} green />}
-      {!me && discount && !t.codeShort && <Line k={`Code ${discount.code}`} v={`−${fmt(codeDiscount)}`} green />}
+      {!me && discount && !t.codeShort && !t.codeNoMatch && <Line k={`Code ${discount.code}${discount.appliesLabel ? ` (${discount.appliesLabel})` : ''}`} v={`−${fmt(codeDiscount)}`} green />}
+      {!me && discount && t.codeNoMatch && <div style={{ ...ui.hint, padding: '3px 0', color: 'var(--warning)', fontWeight: 600 }}>{discount.code} is for {discount.appliesLabel} — add one to your cart to use it</div>}
       {!me && discount && t.codeShort > 0 && <div style={{ ...ui.hint, padding: '3px 0', color: 'var(--warning)', fontWeight: 600 }}>Add {fmt(t.codeShort)} more to use {discount.code} ({fmt(t.codeMin)} minimum)</div>}
       {t.licenseFee > 0 && <Line k={`${license.name} (once per order)`} v={fmt(t.licenseFee)} />}
       {shipping > 0 && <Line k="Shipping" v={fmt(shipping)} />}

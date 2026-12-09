@@ -15,7 +15,7 @@ export default async function handler(req, res) {
   const isInvoice = order.source === 'invoice'
   const lines = order.quote_breakdown?.lines || []
   const linesHtml = lines.length
-    ? panel(isInvoice ? 'Invoice' : 'Quote', rows(lines.map(l => [`${l.qty} ×`, `${esc(l.description)} — ${fmt(l.qty * l.unitPrice)}`])))
+    ? panel(isInvoice ? 'Invoice' : 'Quote', rows(lines.map(l => l.discount ? ['', `${esc(l.description)} — −${fmt(-l.unitPrice)}`] : [`${l.qty} ×`, `${esc(l.description)} — ${fmt(l.qty * l.unitPrice)}`])))
     : ''
 
   await sendEmail({

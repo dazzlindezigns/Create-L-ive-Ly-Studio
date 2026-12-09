@@ -57,7 +57,7 @@ export default function OrderDocument({ order }) {
           {lines.map((l, i) => (
             <tr key={i}>
               <td style={s.td}>{l.description}</td>
-              <td style={{ ...s.td, textAlign: 'right' }}>{l.qty}</td>
+              <td style={{ ...s.td, textAlign: 'right' }}>{l.discount ? '' : l.qty}</td>
               <td style={{ ...s.td, textAlign: 'right' }}>{fmt(l.unitPrice)}</td>
               <td style={{ ...s.td, textAlign: 'right' }}>{fmt(l.qty * l.unitPrice)}</td>
             </tr>

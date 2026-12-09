@@ -148,7 +148,18 @@ export function discountAmount(code, base) {
     : round2(Math.min(v, base))
 }
 
-// lines: [{ itemTotal, quantity, bulkEligible, business }]
+// Which items a discount code covers (discount_codes.applies_to). null = the whole order.
+// { products: [product ids], collections: [collection keys], giftWrap: true } — an item matching any of them counts.
+export function codeScope(v) {
+  if (!v || typeof v !== 'object') return null
+  const ids = (x) => [...new Set((Array.isArray(x) ? x : []).map(String).filter(Boolean))].slice(0, 200)
+  const scope = { products: ids(v.products), collections: ids(v.collections), giftWrap: v.giftWrap === true }
+  return scope.products.length || scope.collections.length || scope.giftWrap ? scope : null
+}
+// line: { kind: 'wrap'|'physical'|'digital', productId, collection }
+export const inScope = (scope, l) => !scope || (l.kind === 'wrap' ? scope.giftWrap : scope.products.includes(l.productId) || scope.collections.includes(l.collection))
+
+// lines: [{ itemTotal, quantity, bulkEligible, business, kind, productId, collection }]
 // Stack & Save: every eligible item in the cart (any product, any format) counts toward one tier.
 export function cartTotals(lines, { stackTiers, code = null, shippingFee = 0, freeShippingOver = 0, licensePrice = 0 } = {}) {
   const subtotal = round2(sum(lines, l => l.itemTotal))
@@ -160,7 +171,11 @@ export function cartTotals(lines, { stackTiers, code = null, shippingFee = 0, fr
   // A code with a minimum only applies once the cart (after Stack & Save, before shipping) reaches it.
   const codeMin = Number(code?.min_order) || 0
   const codeShort = code && codeMin > 0 && afterTiers < codeMin ? round2(codeMin - afterTiers) : 0
-  const codeDiscount = codeShort ? 0 : discountAmount(code, afterTiers)
+  // A code for selected items only discounts those items (after their share of Stack & Save).
+  const scope = code ? codeScope(code.applies_to) : null
+  const codeBase = !scope ? afterTiers : round2(sum(lines.filter(l => inScope(scope, l)), l => l.itemTotal * (stackTier && l.bulkEligible ? 1 - stackTier.pct / 100 : 1)))
+  const codeNoMatch = Boolean(scope) && !lines.some(l => inScope(scope, l))
+  const codeDiscount = codeShort || codeNoMatch ? 0 : discountAmount(code, codeBase)
   const merchandise = round2(afterTiers - codeDiscount)
 
   const fee = round2(shippingFee)
@@ -171,5 +186,5 @@ export function cartTotals(lines, { stackTiers, code = null, shippingFee = 0, fr
   // not discounted, not counted toward free shipping or partner commission.
   const licenseFee = lines.some(l => l.business) ? Math.max(0, round2(licensePrice)) : 0
   const total = Math.max(0, round2(merchandise + licenseFee + shipping))
-  return { subtotal, stackTier, stackDiscount, codeDiscount, codeMin, codeShort, merchandise, licenseFee, freeShipping, shipping, total }
+  return { subtotal, stackTier, stackDiscount, codeDiscount, codeMin, codeShort, codeNoMatch, merchandise, licenseFee, freeShipping, shipping, total }
 }

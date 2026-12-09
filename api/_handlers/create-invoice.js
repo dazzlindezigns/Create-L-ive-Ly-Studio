@@ -1,5 +1,5 @@
 import { db, requireMethod, requireAdmin, getOrder, HttpError, isEmail } from '../_lib/core.js'
-import { round2 } from '../../src/lib/money.js'
+import { round2, invoiceDiscount } from '../../src/lib/money.js'
 
 // Saves a Calculator quote. Without orderId it creates a new order (quote or invoice);
 // with orderId it prices an existing custom request in place. The customer gets the normal
@@ -10,9 +10,12 @@ export default async function handler(req, res) {
   const b = req.body || {}
 
   const lines = (Array.isArray(b.lines) ? b.lines : [])
-    .map(l => ({ description: String(l.description || '').slice(0, 300), qty: Math.max(0, Number(l.qty) || 0), unitPrice: round2(l.unitPrice) }))
+    .map(l => ({ description: String(l.description || '').slice(0, 300), qty: Math.max(0, Number(l.qty) || 0), unitPrice: Math.max(0, round2(l.unitPrice)) }))
     .filter(l => l.description && l.qty > 0)
   if (!lines.length) throw new HttpError(400, 'Add at least one line item')
+  // Optional discount on the whole invoice or selected lines: worked out here, added as its own (negative) line.
+  const discount = invoiceDiscount(lines, b.discount)
+  if (discount) lines.push(discount.line)
 
   const total = round2(lines.reduce((s, l) => s + l.qty * l.unitPrice, 0))
   const depositType = ['full', 'percent', 'fixed'].includes(b.depositType) ? b.depositType : 'full'
@@ -43,8 +46,8 @@ export default async function handler(req, res) {
     customer_email: customerEmail,
     customer_phone: String(b.customerPhone || '').trim() || null,
     product_type: String(b.title || lines[0].description).slice(0, 120),
-    description: lines.map(l => `${l.qty} × ${l.description}`).join('\n'),
-    quantity: lines.reduce((s, l) => s + l.qty, 0),
+    description: lines.map(l => l.discount ? l.description : `${l.qty} × ${l.description}`).join('\n'),
+    quantity: lines.filter(l => !l.discount).reduce((s, l) => s + l.qty, 0),
     ...quote,
     source: b.asQuote ? 'form' : 'invoice',
     status: 'pending',

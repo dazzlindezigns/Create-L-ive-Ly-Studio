@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { api, uploadFile, APP_URL } from '../lib/api'
 import { fmt, round2 } from '../lib/money'
 import { COLLECTIONS, STICKER_BAR, SHOP_CLOSED_TEMPLATE, PARTNER_PROGRAM, FINDS, GIFT_WRAP } from '../brand'
-import { normalizeTiers, tiersFromSettings, optionGroups, licenseFromSettings, digitalFiles } from '../lib/cart'
+import { normalizeTiers, tiersFromSettings, optionGroups, licenseFromSettings, digitalFiles, codeScope } from '../lib/cart'
 import { cleanSets, groupFromSet, applySet } from '../lib/optionSets'
 import { orderProducts, featuredIds, shopSort, isNew, MAX_FEATURED } from '../lib/shopOrder'
 import { wrapSettings, cleanWrapSettings, triesFrom, TRIES_DEFAULT } from '../lib/giftWrap'
@@ -210,7 +210,7 @@ export default function AdminProducts() {
       )}
       {panel === 'codes' && (
         <Modal title="Discount codes" onClose={() => setPanel(null)}>
-          <DiscountCodes codes={codes} reload={load} flash={flash} />
+          <DiscountCodes codes={codes} products={products} reload={load} flash={flash} />
         </Modal>
       )}
       {panel === 'finds' && (
@@ -1070,13 +1070,27 @@ function OptionSets({ sets, products, onSave, onPush }) {
   )
 }
 
-const BLANK_CODE = { code: '', discount_type: 'percent', discount_value: '', min_order: '', max_uses: '', expires_at: '' }
+const NO_SCOPE = { products: [], collections: [], giftWrap: false }
+const BLANK_CODE = { code: '', discount_type: 'percent', discount_value: '', min_order: '', max_uses: '', expires_at: '', selected: false, scope: NO_SCOPE }
 const codeForm = (c) => ({
+  selected: !!codeScope(c.applies_to), scope: codeScope(c.applies_to) || NO_SCOPE,
   code: c.code, discount_type: c.discount_type, discount_value: c.discount_value ?? '', min_order: c.min_order ?? '',
   max_uses: c.max_uses ?? '', expires_at: c.expires_at ? new Date(c.expires_at).toLocaleDateString('en-CA') : '',
 })
 
-function DiscountCodes({ codes, reload, flash }) {
+// "Sticker Bar, Gift wrap, Mini Elf Welcome Set" — what a code for selected items covers (admin list).
+function scopeText(scope, products) {
+  if (!scope) return ''
+  const names = [
+    ...scope.collections.map(k => COLLECTIONS.find(c => c.key === k)?.name).filter(Boolean),
+    ...(scope.giftWrap ? [GIFT_WRAP.name] : []),
+    ...scope.products.map(id => (products || []).find(p => p.id === id)?.name || 'a removed product'),
+  ]
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3} more` : names.join(', ')
+}
+
+function DiscountCodes({ codes, products, reload, flash }) {
+  const [find, setFind] = useState('')
   const [n, setN] = useState(BLANK_CODE)
   const [editing, setEditing] = useState(null) // code id being edited, or null for a new code
   const [formOpen, setFormOpen] = useState(false)
@@ -1084,6 +1098,8 @@ function DiscountCodes({ codes, reload, flash }) {
 
   const save = async () => {
     if (!n.code.trim() || !(Number(n.discount_value) > 0)) return flash('Code and value are required', 'error')
+    const scope = n.selected ? codeScope(n.scope) : null
+    if (n.selected && !scope) return flash('Pick at least one item for this code, or choose “Whole order”', 'error')
     const row = {
       code: n.code.trim().toUpperCase(), discount_type: n.discount_type, discount_value: Number(n.discount_value),
       max_uses: n.max_uses ? parseInt(n.max_uses, 10) : null, expires_at: n.expires_at ? new Date(n.expires_at + 'T23:59:59').toISOString() : null,
@@ -1092,13 +1108,16 @@ function DiscountCodes({ codes, reload, flash }) {
     // that haven't added the min_order column yet (20261025000000_refunds_and_code_minimums.sql).
     const had = (codes || []).find(c => c.id === editing)
     if (Number(n.min_order) > 0 || Number(had?.min_order) > 0) row.min_order = Number(n.min_order) > 0 ? round2(n.min_order) : null
+    if (scope || had?.applies_to) row.applies_to = scope // same for "selected items" (20261209000000_code_applies_to.sql)
     const { error } = editing
       ? await supabase.from('discount_codes').update(row).eq('id', editing)
       : await supabase.from('discount_codes').insert(row)
     if (error) {
       return flash(/min_order/.test(error.message)
         ? 'Minimum order needs a quick database update — run 20261025000000_refunds_and_code_minimums.sql in Supabase'
-        : error.message, 'error')
+        : /applies_to/.test(error.message)
+          ? 'Codes for selected items need a quick database update — run 20261209000000_code_applies_to.sql in Supabase'
+          : error.message, 'error')
     }
     flash(editing ? 'Code updated' : 'Code created')
     setN(BLANK_CODE); setEditing(null); setFormOpen(false); reload()
@@ -1123,6 +1142,7 @@ function DiscountCodes({ codes, reload, flash }) {
             <div style={{ fontWeight: 700, fontFamily: 'monospace', fontSize: 15, opacity: c.active ? 1 : 0.5 }}>{c.code}</div>
             <div style={ui.muted}>
               {c.discount_type === 'percent' ? `${c.discount_value}% off` : `${fmt(c.discount_value)} off`}
+              {codeScope(c.applies_to) ? ` · only ${scopeText(codeScope(c.applies_to), products)}` : ''}
               {Number(c.min_order) > 0 ? ` · orders ${fmt(c.min_order)}+` : ''} · used {c.uses || 0}{c.max_uses ? `/${c.max_uses}` : ''}
               {c.expires_at ? ` · ends ${new Date(c.expires_at).toLocaleDateString()}` : ''}
             </div>
@@ -1144,6 +1164,42 @@ function DiscountCodes({ codes, reload, flash }) {
         <Field label="Minimum order $ (optional)" hint="Cart total after Stack & Save, before shipping"><Input type="number" step="0.01" min="0" inputMode="decimal" value={n.min_order} onChange={set('min_order')} placeholder="No minimum" /></Field>
         <Field label="Max uses (optional)"><Input type="number" value={n.max_uses} onChange={set('max_uses')} /></Field>
         <Field label="Expires (optional)"><Input type="date" value={n.expires_at} onChange={set('expires_at')} /></Field>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <div style={ui.label}>Applies to</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {[[false, 'Whole order'], [true, 'Selected items']].map(([v, label]) => (
+            <button key={label} type="button" onClick={() => setN(p => ({ ...p, selected: v }))} aria-pressed={n.selected === v} style={{ ...styles.pill, ...(n.selected === v ? styles.pillOnCode : {}) }}>{label}</button>
+          ))}
+        </div>
+        {n.selected && (() => {
+          const sc = n.scope
+          const toggle = (k, v) => setN(p => ({ ...p, scope: { ...p.scope, [k]: p.scope[k].includes(v) ? p.scope[k].filter(x => x !== v) : [...p.scope[k], v] } }))
+          const shown = (products || []).filter(p => p.active !== false && (!find.trim() || p.name.toLowerCase().includes(find.trim().toLowerCase())))
+          return (
+            <div style={styles.scopeBox}>
+              <div style={ui.hint}>The code only takes money off these. Pick whole collections, gift wrap, or single products.</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                {COLLECTIONS.filter(c => !c.retired || sc.collections.includes(c.key)).map(c => (
+                  <button key={c.key} type="button" onClick={() => toggle('collections', c.key)} aria-pressed={sc.collections.includes(c.key)} style={{ ...styles.pill, ...(sc.collections.includes(c.key) ? styles.pillOnCode : {}) }}>{sc.collections.includes(c.key) ? '✓ ' : ''}All {c.name}</button>
+                ))}
+                <button type="button" onClick={() => setN(p => ({ ...p, scope: { ...p.scope, giftWrap: !p.scope.giftWrap } }))} aria-pressed={sc.giftWrap} style={{ ...styles.pill, ...(sc.giftWrap ? styles.pillOnCode : {}) }}>{sc.giftWrap ? '✓ ' : ''}{GIFT_WRAP.name}</button>
+              </div>
+              <Input value={find} onChange={e => setFind(e.target.value)} placeholder="Search products…" style={{ marginTop: 10 }} />
+              <div style={styles.scopeList}>
+                {shown.map(p => (
+                  <label key={p.id} style={styles.scopeRow}>
+                    <input type="checkbox" checked={sc.products.includes(p.id)} onChange={() => toggle('products', p.id)} />
+                    <span style={{ flex: 1, minWidth: 0 }}>{p.name}</span>
+                    <span style={ui.muted}>{fmt(p.price)}</span>
+                  </label>
+                ))}
+                {!shown.length && <div style={ui.muted}>No products match.</div>}
+              </div>
+              {codeScope(sc) && <div style={{ ...ui.hint, marginTop: 6 }}>Only for: <strong>{scopeText(codeScope(sc), products)}</strong></div>}
+            </div>
+          )
+        })()}
       </div>
       <div style={{ ...ui.row, marginTop: 12 }}>
         <Button small onClick={save}>{editing ? 'Save changes' : 'Create code'}</Button>
@@ -1199,5 +1255,9 @@ const styles = {
   viewPillOn: { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#fff' },
   seeAll: { width: '100%', padding: '12px 14px', border: 'none', background: 'var(--card2)', color: 'var(--secondary)', fontWeight: 700, fontSize: 13, cursor: 'pointer', textAlign: 'left' },
   pill: { padding: '8px 14px', borderRadius: 50, border: '1.5px solid var(--border)', background: 'var(--card)', fontSize: 13, fontWeight: 600, color: 'var(--mid)', cursor: 'pointer', whiteSpace: 'nowrap' },
+  pillOnCode: { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#fff' },
+  scopeBox: { marginTop: 8, padding: 12, borderRadius: 12, background: 'var(--card2)', border: '1px solid var(--border)' },
+  scopeList: { maxHeight: 220, overflowY: 'auto', marginTop: 8, background: 'var(--card)', borderRadius: 10, border: '1px solid var(--border)' },
+  scopeRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderBottom: '1px solid var(--border)', fontSize: 14, cursor: 'pointer' },
   codeRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: '1px solid var(--border)' },
 }

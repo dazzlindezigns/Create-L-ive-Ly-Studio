@@ -448,7 +448,7 @@ function QuoteSection({ order, payments, update, flash, reload, sendStage, onCop
       {order.quote_breakdown?.lines?.length > 0 && (
         <div style={{ marginBottom: 12 }}>
           {order.quote_breakdown.lines.map((l, i) => (
-            <div key={i} style={styles.line}><span>{l.qty} × {l.description}</span><span>{fmt(l.qty * l.unitPrice)}</span></div>
+            <div key={i} style={styles.line}><span>{l.discount ? l.description : `${l.qty} × ${l.description}`}</span><span style={l.discount ? { color: 'var(--success)', fontWeight: 700 } : undefined}>{l.discount ? `−${fmt(-l.unitPrice)}` : fmt(l.qty * l.unitPrice)}</span></div>
           ))}
         </div>
       )}
