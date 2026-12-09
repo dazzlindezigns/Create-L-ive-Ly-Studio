@@ -88,6 +88,7 @@ export const GIFT_WRAP = {
   intro: 'Wrapping paper made just for them — their name, their favorite things, their big day. Before the bow comes off, they already know this gift was made with them in mind.',
   cover: '/img/gift-wrap/cover.webp', // her "Custom Wrapping Paper" banner: homepage card + page hero
   tileImage: '/img/gift-wrap/cover.webp',
+  shareImage: '/img/gift-wrap/share.jpg', // link previews (texts, Facebook): the cover cropped to 1200 × 630 JPEG
   tileText: 'Personalized wrapping paper with their name, their photo or their favorite things — made just for them.',
   finish: 'Satin-finish paper',
   // Sizes customers pick from. `price` is the default until she sets her own in Shop settings.

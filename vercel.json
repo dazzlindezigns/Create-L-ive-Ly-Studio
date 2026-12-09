@@ -5,6 +5,10 @@
       "destination": "/api/product-page?id=:id"
     },
     {
+      "source": "/gift-wrap",
+      "destination": "/api/product-page?page=gift-wrap"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
